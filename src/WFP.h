@@ -9,6 +9,11 @@
 class WFP : public Application
 {
 private:
+  // -------------------- Configuration --------------------
+
+  uint8_t _fpCount; // WFP8: 4 (without the extension) or 8
+  char _fpNames[FilsPilotes::MAX_COUNT][24 + 1];
+
   // -------------------- Run variables --------------------
 
   FilsPilotes _filsPilotes;
@@ -34,6 +39,7 @@ private:
 
   void setConfigDefaultValues() override;
   bool parseConfigJSON(JsonVariant json, bool fromWebPage = false) override;
+  void validateConfig() override;
   void fillConfigJSON(JsonVariant json, bool forSaveFile = false) override;
   void fillStatusJSON(JsonVariant json) override;
   bool appInit(bool reInit = false) override;

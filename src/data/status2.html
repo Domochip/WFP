@@ -1,6 +1,8 @@
 <style>
     .fp { display: grid; gap: 10px; }
     .fp + .fp { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+    .fp-h { display: flex; align-items: baseline; gap: 8px; }
+    .fp-h span { color: var(--muted); font-size: 13px; }
     .fp-b { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
     .fp-b .btn { justify-content: center; padding-left: 4px; padding-right: 4px; white-space: nowrap; }
     .stale .fp-b { opacity: .6; }
@@ -27,12 +29,13 @@
     // buttons: order sent, last order of its range, label
     const orders = [[51, 99, 'Confort'], [41, 50, 'Confort-1'], [31, 40, 'Confort-2'], [21, 30, 'Eco'], [11, 20, 'Hors Gel'], [1, 10, 'Arrêt']];
     const age = ageLabel($('#lastRefresh', root));
+    let names = {};
 
     // Fil Pilote block (key: FP1 to FP8), created on first sight
     function getBlock(key) {
         let block = $(`[data-fp="${key}"]`, root);
         if (block) return block;
-        block = html('<div class="fp"><b></b><div class="fp-b" role="group"></div></div>');
+        block = html('<div class="fp"><div class="fp-h"><b></b><span></span></div><div class="fp-b" role="group"></div></div>');
         block.dataset.fp = key;
         $('b', block).textContent = key;
         $('.fp-b', block).setAttribute('aria-label', key);
@@ -43,7 +46,12 @@
             $('.fp-b', block).append(button);
         }
         $('#fps', root).append(block);
+        showName(block);
         return block;
+    }
+
+    function showName(block) {
+        $('.fp-h span', block).textContent = names[block.dataset.fp] || '';
     }
 
     function showOrder(key, value) {
@@ -56,7 +64,10 @@
     }
 
     function show(status) {
-        for (const [key, value] of Object.entries(status.liveData || {})) showOrder(key, value);
+        const live = status.liveData || {};
+        // outputs no longer used (number of outputs changed)
+        root.querySelectorAll('.fp').forEach(block => { if (!(block.dataset.fp in live)) block.remove(); });
+        for (const [key, value] of Object.entries(live)) showOrder(key, value);
 
         $('#mcpFailed', root).hidden = !status.mcpfailed;
 
@@ -75,6 +86,10 @@
 
     const load = () => loadStatus(root, id, { afterLoad: show });
     load();
+    getJSON('/gc' + id, config => {
+        for (let i = 1; i <= 8; i++) names['FP' + i] = config[`fp${i}n`];
+        root.querySelectorAll('.fp').forEach(showName);
+    });
 
     // live updates while the page is shown (server-sent events of this part)
     const stopEvents = connectEvents(id, show, $('#liveState', root), load);

@@ -1,0 +1,60 @@
+<form id="f">
+    <div class="card">
+        <div class="card-h">
+            <h2>Fils Pilotes<span id="l" class="ld">Loading...</span></h2>
+            <span class="sub" id="board"></span>
+        </div>
+        <div class="card-b fields">
+            <div class="field" id="countField" hidden>
+                <label for="fpcount">Outputs</label>
+                <select id="fpcount" name="fpcount">
+                    <option value="4">4 (without the extension)</option>
+                    <option value="8">8 (with the extension)</option>
+                </select>
+            </div>
+            <div class="fields" id="names"></div>
+            <div class="help">
+                HTTP requests:<br>
+                <span class="mono">/getFP</span> current orders (JSON)<br>
+                <span class="mono">/setFP?FP1=51</span> sets FP1 to Confort<br>
+                Orders: <b>51</b> Confort, <b>41</b> Confort-1, <b>31</b> Confort-2, <b>21</b> Eco, <b>11</b> Hors Gel, <b>1</b> Arrêt
+            </div>
+        </div>
+    </div>
+</form>
+
+<script>
+    // Runs as this part's init function (see registerPart in index_template.html):
+    //   root : this part's <div data-part> element, query it with $('#x', root)
+    //   id   : this part's id ('2'), used in API endpoints like '/gc' + id
+
+    const form = $('#f', root);
+    let wfp1 = false;
+
+    // name fields, created before the form is filled
+    for (let i = 1; i <= 8; i++) {
+        const field = html('<div class="field"><label></label><input type="text" maxlength="24"></div>');
+        const input = $('input', field);
+        input.id = input.name = `fp${i}n`;
+        $('label', field).htmlFor = input.id;
+        $('label', field).textContent = `FP${i} name`;
+        $('#names', root).append(field);
+    }
+
+    // names of the used outputs only (the others are kept)
+    function showNames() {
+        const count = wfp1 ? 1 : +form.elements.fpcount.value;
+        [...$('#names', root).children].forEach((field, i) => field.hidden = i >= count);
+    }
+
+    form.elements.fpcount.addEventListener('change', showNames);
+
+    configForm(root, id, {
+        afterLoad: (form, data) => {
+            wfp1 = data.wfp1;
+            $('#board', root).textContent = wfp1 ? 'WFP1 board' : 'WFP8 board';
+            $('#countField', root).hidden = wfp1;
+            showNames();
+        },
+    });
+</script>

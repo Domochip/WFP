@@ -68,19 +68,50 @@ void WFP::broadcastStatus()
 // Used to initialize configuration properties to default values
 void WFP::setConfigDefaultValues()
 {
+  _fpCount = FilsPilotes::MAX_COUNT;
+  for (char *name : _fpNames)
+    name[0] = 0;
 }
 
 //------------------------------------------
 // Parse JSON object into configuration properties
 bool WFP::parseConfigJSON(JsonVariant json, bool fromWebPage /* = false */)
 {
+  parseField(json[F("fpcount")], _fpCount);
+
+  char key[5] = "fp1n";
+  for (uint8_t i = 0; i < FilsPilotes::MAX_COUNT; i++)
+  {
+    key[2] = '1' + i;
+    parseField(json[key], _fpNames[i]);
+  }
+
   return true;
+}
+
+//------------------------------------------
+void WFP::validateConfig()
+{
+  if (_fpCount != 4)
+    _fpCount = FilsPilotes::MAX_COUNT;
 }
 
 //------------------------------------------
 // Generate JSON from configuration properties
 void WFP::fillConfigJSON(JsonVariant json, bool forSaveFile /* = false */)
 {
+  // for the web page only: board detected
+  if (!forSaveFile)
+    json[F("wfp1")] = _filsPilotes.isWFP1();
+
+  json[F("fpcount")] = _fpCount;
+
+  char key[5] = "fp1n";
+  for (uint8_t i = 0; i < FilsPilotes::MAX_COUNT; i++)
+  {
+    key[2] = '1' + i;
+    json[key] = _fpNames[i];
+  }
 }
 
 //------------------------------------------
@@ -110,7 +141,12 @@ bool WFP::appInit(bool reInit /* = false */)
 
     uint8_t orders[FilsPilotes::MAX_COUNT];
     loadOrders(orders);
-    _filsPilotes.begin(orders, FilsPilotes::MAX_COUNT);
+    _filsPilotes.begin(orders, _fpCount);
+  }
+  else
+  {
+    _filsPilotes.setCount(_fpCount);
+    broadcastStatus();
   }
 
   return true;
