@@ -6,6 +6,7 @@
 #include "base/SSEServer.h"
 #include "base/Application.h"
 #include "FilsPilotes.h"
+#include "DS18B20Bus.h"
 
 class WFP : public Application
 {
@@ -19,9 +20,9 @@ private:
   // same types as WPalaControl
   enum class HaMqttType : uint8_t
   {
-    Generic = 0,           // /order1, /command1
-    GenericJson = 1,       // /order (JSON of all orders), /command1
-    GenericCategorized = 2 // /1/order, /1/command
+    Generic = 0,           // /order1, /command1, /<romcode>
+    GenericJson = 1,       // /order (JSON of all orders), /command1, /temperature (JSON of all sensors)
+    GenericCategorized = 2 // /1/order, /1/command, /<romcode>/temperature
   };
 
   // -------------------- Configuration --------------------
@@ -33,6 +34,7 @@ private:
   {
     HaProtocol protocol;
     char hostname[64 + 1];
+    uint16_t uploadPeriod; // temperatures, in seconds
 
     struct
     {
@@ -49,6 +51,11 @@ private:
   FilsPilotes _filsPilotes;
   bool _writeFailedSent = false; // last state sent to the web pages
 
+  // WFP1 only
+  DS18B20Bus _ds18b20Bus{ONEWIRE_BUS_PIN};
+  bool _converting = false;
+  unsigned long _convertMillis = 0; // start of the last temperature conversion
+
   enum class LedState : uint8_t
   {
     Error,
@@ -64,12 +71,15 @@ private:
   void saveOrders();
   void setOrder(uint8_t fp, uint8_t order);
 
+  void startConvert();
+  void runTemperatures();
   void runStatusLed();
 
-  static constexpr size_t topicSize = MQTTMan::baseTopicSize + 30; // longest: "/1/command"
+  static constexpr size_t topicSize = MQTTMan::baseTopicSize + 30; // longest: "/<16 characters romcode>/temperature"
   void getOrderTopic(char (&topic)[topicSize], uint8_t fp, bool command);
   void fillOrdersJSON(JsonObject json);
   void publishOrder(uint8_t fp);
+  void publishTemperatures();
   void mqttConnectedCallback();
   void mqttMessageCallback(char *topic, uint8_t *payload, unsigned int length);
 

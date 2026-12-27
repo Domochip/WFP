@@ -21,6 +21,14 @@
     </div>
 </div>
 
+<div class="card" id="tempCard" hidden>
+    <div class="card-h"><h2>Temperatures</h2></div>
+    <div class="card-b">
+        <div class="live-grid" id="temps"></div>
+        <div class="help" id="noTemp">No sensor found.</div>
+    </div>
+</div>
+
 <div class="card" id="mqttCard" hidden>
     <div class="card-h">
         <h2>MQTT</h2>
@@ -82,6 +90,15 @@
         for (const [key, value] of Object.entries(live)) showOrder(key, value);
 
         $('#mcpFailed', root).hidden = !status.mcpfailed;
+
+        // sensors: only on a WFP1
+        $('#tempCard', root).hidden = !status.at;
+        if (status.at) {
+            const temps = Object.fromEntries(Object.entries(status.at).map(([romCode, value]) => [romCode, value === 'NaN' ? '-' : `${value.toFixed(2)} °C`]));
+            [...$('#temps', root).children].forEach(tile => { if (!(tile.dataset.key in temps)) tile.remove(); });
+            updateTiles($('#temps', root), temps);
+            $('#noTemp', root).hidden = Object.keys(temps).length > 0;
+        }
 
         $('#mqttCard', root).hidden = !status.hamqttstatus;
         if (status.hamqttstatus) {

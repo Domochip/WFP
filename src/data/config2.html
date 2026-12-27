@@ -19,6 +19,9 @@
                 <span class="mono">/getFP</span> current orders (JSON)<br>
                 <span class="mono">/setFP?FP1=51</span> sets FP1 to Confort<br>
                 Orders: <b>51</b> Confort, <b>41</b> Confort-1, <b>31</b> Confort-2, <b>21</b> Eco, <b>11</b> Hors Gel, <b>1</b> Arrêt
+                <span id="tempHelp" hidden><br>
+                <span class="mono">/getL</span> list of the temperature sensors (JSON)<br>
+                <span class="mono">/getT?ROMCode=&lt;romcode&gt;</span> temperature of a sensor (JSON)</span>
             </div>
         </div>
     </div>
@@ -73,6 +76,11 @@
                     </select>
                     <div class="help" id="topics"></div>
                 </div>
+                <div class="field" id="periodField" hidden>
+                    <label for="haupperiod">Upload period</label>
+                    <input type="number" id="haupperiod" name="haupperiod" required min="15" max="300" placeholder="15 to 300" class="mono">
+                    <div class="help">Temperatures, in seconds.</div>
+                </div>
             </fieldset></div></div>
         </div>
     </div>
@@ -102,8 +110,8 @@
         [...$('#names', root).children].forEach((field, i) => field.hidden = i >= count);
     }
 
-    // MQTT type: [current orders topic, command topic]
-    const topics = [['/order1', '/command1'], ['/order', '/command1'], ['/1/order', '/1/command']];
+    // MQTT type: [current orders topic, command topic, temperature topic]
+    const topics = [['/order1', '/command1', '/<romcode>'], ['/order', '/command1', '/temperature'], ['/1/order', '/1/command', '/<romcode>/temperature']];
 
     function showTopics() {
         const type = +form.elements.hamtype.value;
@@ -111,6 +119,7 @@
             [topics[type][0], type === 1 ? 'current orders: {"FP1":51,"FP2":21,...}' : 'current order of FP1'],
             [topics[type][1], 'changes the order of FP1 (0 to 99)'],
         ];
+        if (wfp1) lines.push([topics[type][2], type === 1 ? 'temperatures: {"<romcode>":21.50,...}' : 'temperature of a sensor']);
         $('#topics', root).replaceChildren(...lines.map(([topic, text]) => {
             const line = html('<div><span class="mono"></span> <span></span></div>');
             line.firstElementChild.textContent = topic;
@@ -127,6 +136,8 @@
             wfp1 = data.wfp1;
             $('#board', root).textContent = wfp1 ? 'WFP1 board' : 'WFP8 board';
             $('#countField', root).hidden = wfp1;
+            $('#tempHelp', root).hidden = !wfp1;
+            $('#periodField', root).hidden = !wfp1;
             showNames();
             showTopics();
         },

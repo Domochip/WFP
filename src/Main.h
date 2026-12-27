@@ -15,6 +15,9 @@
 #define DEFAULT_AP_SSID "WirelessFP" // Default Access Point SSID
 #define DEFAULT_AP_PSK "PasswordFP"  // Default Access Point Password
 
+// Pin of the 1-Wire bus (WFP1 only)
+#define ONEWIRE_BUS_PIN 13
+
 // Status LED
 // red GPIO14 (LOW level light UP)
 // green GPIO12 (LOW level light UP)
