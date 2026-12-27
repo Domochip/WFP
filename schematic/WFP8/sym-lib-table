@@ -1,3 +1,5 @@
 (sym_lib_table
-  (lib (name ESP8266)(type Legacy)(uri ${KIPRJMOD}/lib/ESP8266.lib)(options "")(descr ""))
+	(version 7)
+	(lib (name "ESP8266") (type "Legacy") (uri "${KIPRJMOD}/lib/ESP8266.lib") (options "") (descr ""))
+	(lib (name "WirelessFilsPilotes-cache") (type "Legacy") (uri "C:/Users/j6b/Desktop/Dev/_Arduino/WFP/schematic/WFP8/WirelessFilsPilotes-cache.lib") (options "") (descr "Legacy project cache library"))
 )
