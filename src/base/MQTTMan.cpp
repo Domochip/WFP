@@ -1,141 +1,350 @@
 #include "MQTTMan.h"
+#include "WifiMan.h"
+#include "Core.h"
 
-void MQTTMan::prepareTopic(String &topic)
+void MQTTMan::prepareTopic(const char *topicTemplate, char *result, size_t resultSize)
 {
-    if (topic.indexOf(F("$sn$")) != -1)
+    if (!result || resultSize == 0)
+        return;
+
+    result[0] = '\0';
+    if (!topicTemplate || resultSize == 1)
+        return;
+
+    const char *src = topicTemplate;
+    char *dst = result;
+    char *end = result + resultSize - 1; // reserve 1 byte: '\0'
+    bool overflow = false;
+
+    const char *sn = Core::getSerialNumber();
+
+    const char *mac = WifiMan::getMacAddress();
+
+    const char *model = CUSTOM_APP_MODEL;
+
+    while (*src && dst < end)
     {
-        char sn[9];
-#ifdef ESP8266
-        sprintf_P(sn, PSTR("%08x"), ESP.getChipId());
-#else
-        sprintf_P(sn, PSTR("%08x"), (uint32_t)(ESP.getEfuseMac() << 40 >> 40));
-#endif
-        topic.replace(F("$sn$"), sn);
+        const char *replacement = nullptr;
+        size_t replacementLen = 0;
+
+        if (src[0] == '$' && src[1] == 's' && src[2] == 'n' && src[3] == '$')
+        {
+            replacement = sn;
+            replacementLen = strlen(sn);
+            src += 4;
+        }
+        else if (src[0] == '$' && src[1] == 'm' && src[2] == 'a' && src[3] == 'c' && src[4] == '$')
+        {
+            replacement = mac;
+            replacementLen = strlen(mac);
+            src += 5;
+        }
+        else if (src[0] == '$' && src[1] == 'm' && src[2] == 'o' && src[3] == 'd' && src[4] == 'e' && src[5] == 'l' && src[6] == '$')
+        {
+            replacement = model;
+            replacementLen = strlen(model);
+            src += 7;
+        }
+        else
+        {
+            *dst++ = *src++;
+            continue;
+        }
+
+        if (dst + replacementLen > end)
+        {
+            overflow = true;
+            replacementLen = end - dst;
+        }
+
+        memcpy(dst, replacement, replacementLen);
+        dst += replacementLen;
     }
 
-    if (topic.indexOf(F("$mac$")) != -1)
-        topic.replace(F("$mac$"), WiFi.macAddress());
+    if (*src)
+        overflow = true;
 
-    if (topic.indexOf(F("$model$")) != -1)
-        topic.replace(F("$model$"), APPLICATION1_NAME);
+    if (dst > result && *(dst - 1) == '/')
+        --dst;
+    *dst = '\0';
 
-    //check for final slash
-    if (topic.length() && topic.charAt(topic.length() - 1) != '/')
-        topic += '/';
+    if (overflow)
+        LOG_SERIAL_PRINTLN(F("/!\\MQTT prepareTopic overflow/!\\"));
 }
 
-bool MQTTMan::connect(bool firstConnection)
+MQTTMan &MQTTMan::setBaseTopic(const char *baseTopicTemplate)
 {
-    if (!WiFi.isConnected())
-        return false;
+    // prepare base topic with replacements
+    prepareTopic(baseTopicTemplate, _baseTopic, sizeof(_baseTopic));
 
-    char sn[9];
-#ifdef ESP8266
-    sprintf_P(sn, PSTR("%08x"), ESP.getChipId());
-#else
-    sprintf_P(sn, PSTR("%08x"), (uint32_t)(ESP.getEfuseMac() << 40 >> 40));
-#endif
+    return *this;
+}
 
-    //generate clientID
-    String clientID(F(APPLICATION1_NAME));
-    clientID += sn;
+void MQTTMan::getConnectedTopic(char *topic, size_t topicSize) const
+{
+    snprintf_P(topic, topicSize, PSTR("%s/connected"), _baseTopic);
+}
 
-    //Connect
-    char *username = (_username[0] ? _username : nullptr);
-    char *password = (_username[0] ? _password : nullptr);
-    char *willTopic = (_connectedAndWillTopic[0] ? _connectedAndWillTopic : nullptr);
-    const char *willMessage = (_connectedAndWillTopic[0] ? "0" : nullptr);
-    PubSubClient::connect(clientID.c_str(), username, password, willTopic, 0, false, willMessage);
+const char *MQTTMan::getBaseTopic() const
+{
+    return _baseTopic;
+}
 
-    if (connected())
+void MQTTMan::setConnState(ConnState state)
+{
+    _connState = state;
+    _connStateMillis = millis();
+}
+
+// Single (blocking) connection attempt
+// on success: Connected state + connected callback; on failure: WaitRetry state
+bool MQTTMan::tryConnect()
+{
+    // generate clientID
+    char clientID[sizeof(CUSTOM_APP_MODEL) + 9];
+    snprintf_P(clientID, sizeof(clientID), PSTR(CUSTOM_APP_MODEL "%s"), Core::getSerialNumber());
+
+    // Connect
+    const char *username = (_username && _username[0] ? _username : nullptr);
+    const char *password = (username ? _password : nullptr);
+    char connectedTopic[sizeof(_baseTopic) + sizeof("/connected")];
+    getConnectedTopic(connectedTopic, sizeof(connectedTopic));
+
+    // short DNS and TCP connection timeouts while connecting (the application is blocked meanwhile),
+    // then the default one again (also used for the writes when publishing)
+    _wifiClient.setTimeout(2000);
+    PubSubClient::connect(clientID, username, password, connectedTopic, 0, true, "0");
+    _wifiClient.setTimeout(5000);
+
+    if (!connected())
     {
-        if (_connectedAndWillTopic[0])
-            publish(_connectedAndWillTopic, "1");
-
-        //Subscribe to needed topic
-        if (_connectedCallBack)
-            _connectedCallBack(this, firstConnection);
+        _lastDiscoState = state();
+        LOG_SERIAL_PRINT(F("MQTT connection failed (reason: "));
+        LOG_SERIAL_PRINT(getStateString());
+        LOG_SERIAL_PRINT(')');
+        scheduleRetry();
+        return false;
     }
+
+    LOG_SERIAL_PRINTLN(F("MQTT connected"));
+
+    setConnState(ConnState::Connected);
+
+    publish(connectedTopic, "1", true);
+
+    _connectionCount++;
+
+    // clear flag before the callback (it may call disconnect()/connect())
+    bool firstConnection = _firstConnection;
+    _firstConnection = false;
+
+    // Subscribe to needed topic
+    if (_connectedCallBack)
+        _connectedCallBack(firstConnection);
 
     return connected();
 }
 
-MQTTMan &MQTTMan::setConnectedAndWillTopic(const char *topic)
+// Schedule next attempt if WiFi is connected: after 20 sec, +20 sec after each failed retry up to 2 minutes (20, 40, 60 ... 120s)
+// , otherwise as soon as WiFi is back
+// (completes the log line started by the caller with the failure/disconnection reason)
+void MQTTMan::scheduleRetry()
 {
-    if (!topic)
-        _connectedAndWillTopic[0] = 0;
-    else if (strlen(topic) < sizeof(_connectedAndWillTopic))
-        strcpy(_connectedAndWillTopic, topic);
+    if (WiFi.isConnected())
+    {
+        if (_connState == ConnState::WaitRetry) // a retry failed again
+            _retryDelay = (_retryDelay >= 100000UL ? 120000UL : _retryDelay + 20000UL);
+        else // first failure after begin(), a lost connection or WiFi back
+            _retryDelay = 20000UL;
 
-    return *this;
+        LOG_SERIAL_PRINTF_P(PSTR(", next attempt in %lus\n"), (unsigned long)(_retryDelay / 1000));
+        setConnState(ConnState::WaitRetry);
+    }
+    else
+    {
+        LOG_SERIAL_PRINTLN(F(", waiting for WiFi"));
+        setConnState(ConnState::WaitWifi);
+    }
 }
 
-MQTTMan &MQTTMan::setConnectedCallback(CONNECTED_CALLBACK_SIGNATURE connectedCallback)
+MQTTMan::MQTTMan()
 {
+    setClient(_wifiClient);
+    setSocketTimeout(3); // don't wait more than 3 seconds for a response from the broker
+    setKeepAlive(60);
+}
+
+void MQTTMan::begin(bool enabled, const char *hostname, uint16_t port, const char *username, const char *password, const char *baseTopic,
+                    ConnectedCallback connectedCallback, MessageCallback messageCallback, DisconnectedCallback disconnectedCallback,
+                    uint16_t bufferSize /* = 512 */)
+{
+    disconnect();
+
+    _enabled = enabled;
+    if (!enabled)
+        return;
+
+    // the packets that must fully fit in the buffer: the MQTT CONNECT one (about 270 bytes worst-case: max baseTopic + max
+    // username/password + will topic, so 512 by default gives a x2 safety margin), and the messages received
+    setBufferSize(bufferSize < 512 ? 512 : bufferSize);
+    setServer(hostname, port);
+    setBaseTopic(baseTopic);
     _connectedCallBack = connectedCallback;
-    return *this;
+    _disconnectedCallBack = disconnectedCallback;
+    setCallback(messageCallback);
+
+    connect(username, password);
 }
 
-bool MQTTMan::connect(const char *username, const char *password)
+bool MQTTMan::connect(const char *username, const char *password /* = nullptr */)
 {
-    //check logins
-    if (username && strlen(username) >= sizeof(_username))
+    _username = username;
+    _password = password;
+
+    _firstConnection = true;
+
+    // no WiFi: don't try now, loop() will connect as soon as WiFi is back
+    if (!WiFi.isConnected())
+    {
+        setConnState(ConnState::WaitWifi);
         return false;
-    if (password && strlen(password) >= sizeof(_password))
-        return false;
+    }
 
-    if (username)
-        strcpy(_username, username);
-    else
-        _username[0] = 0;
+    return tryConnect();
+}
 
-    if (password)
-        strcpy(_password, password);
-    else
-        _password[0] = 0;
-
-    return connect(true);
+bool MQTTMan::enabled() const
+{
+    return _enabled;
 }
 
 void MQTTMan::disconnect()
 {
-    //publish disconnected just before disconnect...
-    if (_connectedAndWillTopic[0])
-        publish(_connectedAndWillTopic, "0");
+    // Stop MQTT Reconnect
+    _enabled = false;
+    setConnState(ConnState::Stopped);
 
-    //Stop MQTT Reconnect
-    _mqttReconnectTicker.detach();
-    //Disconnect
-    if (connected()) //Issue #598 : disconnect() crash if client not yet set
+    // Disconnect
+    if (connected()) // Issue #598 : disconnect() crash if client not yet set
+    {
+        // publish disconnected just before disconnect...
+        publishToConnectedTopic("0");
+
         PubSubClient::disconnect();
+        // call disconnected callback if set
+        if (_disconnectedCallBack)
+            _disconnectedCallBack();
+    }
+}
+
+bool MQTTMan::publishToConnectedTopic(const char *payload)
+{
+    char connectedTopic[sizeof(_baseTopic) + sizeof("/connected")];
+    getConnectedTopic(connectedTopic, sizeof(connectedTopic));
+    return publish(connectedTopic, payload, true);
+}
+
+bool MQTTMan::publish(const char *topic, JsonVariantConst payload, bool retained /* = false */)
+{
+    const size_t payloadLen = measureJson(payload);
+    if (!beginPublish(topic, payloadLen, retained))
+        return false;
+
+    struct MQTTWriter
+    {
+        MQTTMan &mqtt;
+
+        size_t write(uint8_t c) { return mqtt.write(c); }
+        size_t write(const uint8_t *buffer, size_t size) { return mqtt.write(buffer, size); }
+    } writer{*this};
+
+    const size_t written = serializeJson(payload, writer);
+    if (written != payloadLen)
+        return false;
+
+    return endPublish();
+}
+
+const __FlashStringHelper *MQTTMan::getStateString()
+{
+    switch (state())
+    {
+    case MQTT_CONNECTION_TIMEOUT:
+        return F("Timed Out");
+    case MQTT_CONNECTION_LOST:
+        return F("Lost");
+    case MQTT_CONNECT_FAILED:
+        return F("Failed");
+    case MQTT_DISCONNECTED:
+        return F("Disconnected");
+    case MQTT_CONNECTED:
+        return F("Connected");
+    case MQTT_CONNECT_BAD_PROTOCOL:
+        return F("Bad Protocol Version");
+    case MQTT_CONNECT_BAD_CLIENT_ID:
+        return F("Incorrect ClientID");
+    case MQTT_CONNECT_UNAVAILABLE:
+        return F("Server Unavailable");
+    case MQTT_CONNECT_BAD_CREDENTIALS:
+        return F("Bad Credentials");
+    case MQTT_CONNECT_UNAUTHORIZED:
+        return F("Unauthorized Connection");
+    default:
+        return F("Unknown");
+    }
+}
+
+uint16_t MQTTMan::getConnectionCount() const
+{
+    return _connectionCount;
+}
+
+int8_t MQTTMan::getLastDiscoState() const
+{
+    return _lastDiscoState;
+}
+
+void MQTTMan::fillStatusJSON(JsonVariant json)
+{
+    json[F("mqttconnectcount")] = _connectionCount;
+    json[F("mqttdiscoreason")] = _lastDiscoState;
 }
 
 bool MQTTMan::loop()
 {
-    if (_needMqttReconnect)
+    switch (_connState)
     {
-        _needMqttReconnect = false;
-#ifdef LOG_SERIAL
-        LOG_SERIAL.print(F("MQTT Reconnection : "));
-#endif
-        bool res = connect(false);
-#ifdef LOG_SERIAL
-        if (res)
-            LOG_SERIAL.println(F("OK"));
-        else
-            LOG_SERIAL.println(F("Failed"));
-#endif
+    case ConnState::Connected:
+        if (connected())
+            return PubSubClient::loop();
+
+        // connection lost
+        _lastDiscoState = state();
+        LOG_SERIAL_PRINT(F("MQTT disconnected (reason: "));
+        LOG_SERIAL_PRINT(getStateString());
+        LOG_SERIAL_PRINT(')');
+
+        scheduleRetry();
+
+        if (_disconnectedCallBack)
+            _disconnectedCallBack();
+        break;
+
+    case ConnState::WaitWifi:
+        if (WiFi.isConnected())
+            tryConnect();
+        break;
+
+    case ConnState::WaitRetry:
+        if (!WiFi.isConnected())
+            setConnState(ConnState::WaitWifi); // WiFi lost while waiting: no retry until it is back
+        else if (millis() - _connStateMillis >= _retryDelay)
+            tryConnect();
+        break;
+
+    default: // Stopped
+        return true;
     }
 
-    //if not connected and reconnect ticker not started
-    if (!connected() && !_mqttReconnectTicker.active())
-    {
-#ifdef LOG_SERIAL
-        LOG_SERIAL.println(F("MQTT Disconnected"));
-#endif
-        //set Ticker to reconnect after 20 or 60 sec (Wifi connected or not)
-        _mqttReconnectTicker.once_scheduled((WiFi.isConnected() ? 20 : 60), [this]() { _needMqttReconnect = true; _mqttReconnectTicker.detach(); });
-    }
-
-    return PubSubClient::loop();
+    return connected();
 }

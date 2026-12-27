@@ -1,0 +1,145 @@
+<div class="card">
+    <div class="card-h"><h2>WiFi<span id="l" class="ld">Loading...</span></h2><span class="sub">Station connection</span></div>
+    <form class="card-b fields" id="f">
+        <div class="field">
+            <span class="lbl">Network</span>
+            <div class="nets" id="wnl"><div class="msg"><span class="spinner"></span>Scanning for networks...</div></div>
+        </div>
+        <div class="row2">
+            <div class="field">
+                <label for="s">SSID</label>
+                <input type="text" id="s" name="s" maxlength="32">
+            </div>
+            <div class="field">
+                <label for="p">Password</label>
+                <div class="pw">
+                    <input type="password" id="p" name="p" maxlength="64" autocomplete="new-password">
+                    <button type="button" title="Show / hide" aria-label="Show password" aria-pressed="false">
+                        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                    </button>
+                </div>
+            </div>
+        </div>
+        <div class="field">
+            <label for="h">Hostname</label>
+            <input type="text" id="h" name="h" maxlength="24" class="mono">
+            <div class="help">Name of the device on your network (DHCP, mDNS).</div>
+        </div>
+        <label class="switch">
+            <span class="txt"><b>Static IP</b><span>Use a fixed address instead of DHCP</span></span>
+            <input id="staticip" name="staticip" type="checkbox">
+        </label>
+        <div class="reveal" id="staticipreveal" data-when="staticip"><div><div class="inner">
+        <fieldset id="staticipgroup" class="fields" disabled>
+            <div class="row2">
+                <div class="field">
+                    <label for="ip">IP address</label>
+                    <input type="text" id="ip" name="ip" class="mono" required pattern="((^|\.)((25[0-5])|(2[0-4]\d)|(1\d\d)|([1-9]?\d))){4}$">
+                </div>
+                <div class="field">
+                    <label for="mask">Netmask</label>
+                    <input type="text" id="mask" name="mask" class="mono" pattern="((^|\.)((25[0-5])|(2[0-4]\d)|(1\d\d)|([1-9]?\d))){4}$">
+                </div>
+            </div>
+            <div class="row2">
+                <div class="field">
+                    <label for="gw">Gateway</label>
+                    <input type="text" id="gw" name="gw" class="mono" pattern="((^|\.)((25[0-5])|(2[0-4]\d)|(1\d\d)|([1-9]?\d))){4}$">
+                </div>
+                <div class="field">
+                    <label for="dns1">DNS 1</label>
+                    <input type="text" id="dns1" name="dns1" class="mono" pattern="((^|\.)((25[0-5])|(2[0-4]\d)|(1\d\d)|([1-9]?\d))){4}$">
+                </div>
+            </div>
+            <div class="row2">
+                <div class="field">
+                    <label for="dns2">DNS 2</label>
+                    <input type="text" id="dns2" name="dns2" class="mono" pattern="((^|\.)((25[0-5])|(2[0-4]\d)|(1\d\d)|([1-9]?\d))){4}$">
+                </div>
+            </div>
+        </fieldset>
+        </div></div></div>
+    </form>
+</div>
+
+<script>
+    // Runs as this part's init function (see registerPart in index_template.html):
+    //   root : this part's <div data-part> element, query it with $('#x', root)
+    //   id   : this part's id ('1'), used in API endpoints like '/gs' + id
+
+    // highlights the network matching the SSID field
+    function selectNetwork() {
+        root.querySelectorAll('.net').forEach(net => net.classList.toggle('sel', net.dataset.ssid === $('#s', root).value));
+    }
+    $('#s', root).addEventListener('input', selectNetwork);
+
+    // scan polling stops when the page is left (see the cleanup function at the end)
+    let scanTimer;
+    let stopped = false;
+
+    function loadNetworkList() {
+        getJSON("/wnl", function (scan) {
+            if (stopped) return;
+            if (scan.r == -2 || scan.r == -1) { //if scan not started or is in progress
+                //try again in a second
+                scanTimer = setTimeout(loadNetworkList, 1000);
+                return;
+            }
+            //scan done
+            // one entry per SSID (mesh/repeaters share a name): keep the strongest, best signal first
+            // hidden networks (empty SSID) are skipped
+            const strongest = new Map();
+            for (const network of scan.wnl) {
+                if (!network.SSID) continue;
+                const known = strongest.get(network.SSID);
+                if (!known || network.RSSI > known.RSSI) strongest.set(network.SSID, network);
+            }
+            const networks = [...strongest.values()].sort((a, b) => b.RSSI - a.RSSI);
+
+            const wnl = $("#wnl", root);
+            if (networks.length == 0) {
+                wnl.innerHTML = '<div class="msg">No network found</div>';
+                return;
+            }
+            wnl.replaceChildren();
+            for (const network of networks) {
+                const item = document.createElement('button');
+                item.type = 'button';
+                item.className = 'net';
+                item.dataset.ssid = network.SSID;
+                item.innerHTML = '<svg aria-hidden="true" class="chk" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M5 12l5 5 9-10"/></svg>'
+                    + '<span class="name"></span><span class="q"></span>';
+                $('.name', item).textContent = network.SSID;
+                $('.q', item).textContent = rssiToQuality(network.RSSI) + '%';
+                item.append(signalBars(network.RSSI));
+                item.addEventListener('click', () => {
+                    $('#s', root).value = network.SSID;
+                    triggerEvent($('#s', root), 'input');
+                    $('#p', root).focus();
+                });
+                wnl.append(item);
+            }
+            selectNetwork();
+        }, function () {
+            if (!stopped) $("#wnl", root).innerHTML = '<div class="msg">Scan failed</div>';
+        });
+    }
+
+    configForm(root, id, {
+        afterLoad: loadNetworkList,
+        // applying WiFi settings makes the device reconnect: wait for it where it will come back
+        redirectUrl: function (form) {
+            // no SSID: device restarts as an access point
+            if (!form.s.value) return 'http://192.168.4.1';
+            // static IP: device comes back on that IP
+            if (form.staticip.checked && form.ip.value != '0.0.0.0') return 'http://' + form.ip.value;
+            return location.origin;
+        },
+    });
+
+    // Called when leaving the page: stop polling the WiFi scan
+    return function () {
+        stopped = true;
+        clearTimeout(scanTimer);
+    };
+</script>

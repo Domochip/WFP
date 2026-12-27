@@ -1,55 +1,33 @@
 #ifdef ESP8266
 #include <ESP8266WiFi.h>
+#include <ESP8266WebServer.h>
+using WebServer = ESP8266WebServer;
 #else
 #include <WiFi.h>
+#include <WebServer.h>
 #endif
-#include <EEPROM.h>
 #include <LittleFS.h>
 #include <FS.h>
-#include <ESPAsyncWebServer.h>
 
 #include "Version.h"
-#include "..\Main.h"
+#include "../Main.h"
+#include "SystemState.h"
 #include "Application.h"
 #include "Core.h"
 #include "WifiMan.h"
+#include "MultiReset.h"
 
-//include Application header files
-#ifdef APPLICATION1_HEADER
-#include APPLICATION1_HEADER
-#endif
-#ifdef APPLICATION2_HEADER
-#include APPLICATION2_HEADER
-#endif
-#ifdef APPLICATION3_HEADER
-#include APPLICATION3_HEADER
-#endif
+// WebServer
+WebServer server(80);
 
-//System
-Core core('0', "Core");
+// Core App
+Core core;
 
-//WifiMan
-WifiMan wifiMan('w', "WiFi");
+// WifiMan App
+WifiMan wifiMan;
 
-//AsyncWebServer
-AsyncWebServer server(80);
-//flag to pause application Run during Firmware Update
-bool pauseApplication = false;
-//variable used by objects to indicate system reboot is required
-bool shouldReboot = false;
-
-//Application1 object
-#ifdef APPLICATION1_CLASS
-APPLICATION1_CLASS application1('1', APPLICATION1_NAME);
-#endif
-//Application2 object
-#ifdef APPLICATION2_CLASS
-APPLICATION2_CLASS application2('2', APPLICATION2_NAME);
-#endif
-//Application3 object
-#ifdef APPLICATION3_CLASS
-APPLICATION3_CLASS application3('3', APPLICATION3_NAME);
-#endif
+// Custom App, defined in the application's .cpp: Main.cpp only sees it as an Application
+extern Application &customApp;
 
 //-----------------------------------------------------------------------
 // Setup function
@@ -58,108 +36,53 @@ void setup()
 {
 #ifdef LOG_SERIAL
   LOG_SERIAL.begin(LOG_SERIAL_SPEED);
-  LOG_SERIAL.println();
-  LOG_SERIAL.println();
-  delay(200);
+  LOG_SERIAL_PRINTLN();
+  LOG_SERIAL_PRINTLN();
+  LOG_SERIAL.flush();
 #endif
 
-#ifdef STATUS_LED_SETUP
-  STATUS_LED_SETUP
-#endif
-#ifdef STATUS_LED_ERROR
-  STATUS_LED_ERROR
-#endif
+  LOG_SERIAL_PRINTLN(F(CUSTOM_APP_MANUFACTURER " " CUSTOM_APP_MODEL " " VERSION));
+  LOG_SERIAL_PRINTLN(F("---Booting---"));
 
-#ifdef LOG_SERIAL
-  LOG_SERIAL.print(F(APPLICATION1_DESC " "));
-  LOG_SERIAL.println(BASE_VERSION "/" VERSION);
-  LOG_SERIAL.println(F("---Booting---"));
-#endif
+  SystemState::recoveryMode = MultiReset::check();
+  if (SystemState::recoveryMode)
+    LOG_SERIAL_PRINTLN(F("-> RECOVERY MODE : WiFi station disabled, AP only"));
 
-#ifndef RESCUE_BUTTON_WAIT
-#define RESCUE_BUTTON_WAIT 3
-#endif
-
-  bool skipExistingConfig = false;
-
-  //look into EEPROM for Rescue mode flag
-  EEPROM.begin(4);
-  skipExistingConfig = EEPROM.read(0) != 0;
-  if (skipExistingConfig)
-    EEPROM.write(0, 0);
-  EEPROM.end();
-
-#ifdef RESCUE_BTN_PIN
-  //if config already skipped, don't wait for rescue button
-  if (!skipExistingConfig)
-  {
-#ifdef LOG_SERIAL
-    LOG_SERIAL.print(F("Wait Rescue button for "));
-    LOG_SERIAL.print(RESCUE_BUTTON_WAIT);
-    LOG_SERIAL.println(F(" seconds"));
-#endif
-
-    pinMode(RESCUE_BTN_PIN, (RESCUE_BTN_PIN != 16) ? INPUT_PULLUP : INPUT);
-    for (int i = 0; i < 100 && skipExistingConfig == false; i++)
-    {
-      if (digitalRead(RESCUE_BTN_PIN) == LOW)
-        skipExistingConfig = true;
-      delay(RESCUE_BUTTON_WAIT * 10);
-    }
-  }
-#endif
-
-  if (skipExistingConfig)
-  {
-#ifdef LOG_SERIAL
-    LOG_SERIAL.println(F("-> RESCUE MODE : Stored configuration won't be loaded."));
-#endif
-  }
+#ifdef ESP8266
   if (!LittleFS.begin())
-  {
-#ifdef LOG_SERIAL
-    LOG_SERIAL.println(F("/!\\   File System Mount Failed   /!\\"));
-    LOG_SERIAL.println(F("/!\\ Configuration can't be saved /!\\"));
+#else
+  if (!LittleFS.begin(true))
 #endif
+  {
+    LOG_SERIAL_PRINTLN(F("/!\\   File System Mount Failed   /!\\"));
+    LOG_SERIAL_PRINTLN(F("/!\\ Configuration can't be saved /!\\"));
   }
 
-  //Init Core
-  core.init(skipExistingConfig);
-
-  //Init WiFi
-  wifiMan.init(skipExistingConfig);
-
-//Init Application
-#ifdef APPLICATION1_CLASS
-  application1.init(skipExistingConfig);
-#endif
-#ifdef APPLICATION2_CLASS
-  application2.init(skipExistingConfig);
-#endif
-#ifdef APPLICATION3_CLASS
-  application3.init(skipExistingConfig);
+#ifdef ESP8266
+  // Init CrashSaver
+  CrashSaver::init(LittleFS);
 #endif
 
-#ifdef LOG_SERIAL
-  LOG_SERIAL.print(F("Start WebServer : "));
-#endif
-  core.initWebServer(server, shouldReboot, pauseApplication);
-  wifiMan.initWebServer(server, shouldReboot, pauseApplication);
-#ifdef APPLICATION1_CLASS
-  application1.initWebServer(server, shouldReboot, pauseApplication);
-#endif
-#ifdef APPLICATION2_CLASS
-  application2.initWebServer(server, shouldReboot, pauseApplication);
-#endif
-#ifdef APPLICATION3_CLASS
-  application3.initWebServer(server, shouldReboot, pauseApplication);
-#endif
+  // Init Core
+  core.init();
+
+  // Init WiFi
+  wifiMan.init();
+
+  // Init Custom Application
+  customApp.init();
+
+  LOG_SERIAL_PRINT(F("Start WebServer : "));
+
+  core.initWebAuth(server);
+  core.initWebServer(server);
+  wifiMan.initWebServer(server);
+  customApp.initWebServer(server);
+
   server.begin();
-#ifdef LOG_SERIAL
-  LOG_SERIAL.println(F("OK"));
 
-  LOG_SERIAL.println(F("---End of setup()---"));
-#endif
+  LOG_SERIAL_PRINTLN(F("OK"));
+  LOG_SERIAL_PRINTLN(F("---End of setup()---"));
 }
 
 //-----------------------------------------------------------------------
@@ -168,29 +91,30 @@ void setup()
 void loop(void)
 {
 
-  if (!pauseApplication)
-  {
-#ifdef APPLICATION1_CLASS
-    application1.run();
-#endif
-#ifdef APPLICATION2_CLASS
-    application2.run();
-#endif
-#ifdef APPLICATION3_CLASS
-    application3.run();
-#endif
-  }
+  // Handle WebServer
+  server.handleClient();
+
+  core.run();
+
+  MultiReset::run();
+
+  if (!SystemState::pauseCustomApp && !SystemState::shouldReboot)
+    customApp.run();
 
   wifiMan.run();
 
-  if (shouldReboot)
+  // required to maintain WiFi and send tcp packets (particularly for mesh wifi)
+#ifdef ESP8266
+  delay(10);
+#endif
+
+  if (SystemState::shouldReboot)
   {
 #ifdef LOG_SERIAL
-    LOG_SERIAL.println("Rebooting...");
+    LOG_SERIAL_PRINTLN(F("Rebooting..."));
     delay(100);
     LOG_SERIAL.end();
 #endif
     ESP.restart();
   }
-  yield();
 }
