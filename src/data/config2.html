@@ -1,4 +1,5 @@
-<form id="f">
+<!-- one form (#f, saved as /sc2) in two cards: Fils Pilotes, Home Automation -->
+<form id="f" class="stack">
     <div class="card">
         <div class="card-h">
             <h2>Fils Pilotes<span id="l" class="ld">Loading...</span></h2>
@@ -19,6 +20,60 @@
                 <span class="mono">/setFP?FP1=51</span> sets FP1 to Confort<br>
                 Orders: <b>51</b> Confort, <b>41</b> Confort-1, <b>31</b> Confort-2, <b>21</b> Eco, <b>11</b> Hors Gel, <b>1</b> Arrêt
             </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-h"><h2>Home Automation</h2></div>
+        <div class="card-b fields">
+            <div class="field">
+                <label for="haproto">Protocol</label>
+                <select id="haproto" name="haproto">
+                    <option value="0">Disabled</option>
+                    <option value="1">MQTT</option>
+                </select>
+            </div>
+            <div class="reveal" data-when="haproto=1"><div><fieldset class="fields" disabled>
+                <div class="row2">
+                    <div class="field">
+                        <label for="hahost">Broker</label>
+                        <input type="text" id="hahost" name="hahost" required maxlength="64" pattern="[A-Za-z0-9\-.]+" placeholder="IP or DNS name" class="mono">
+                    </div>
+                    <div class="field">
+                        <label for="hamport">Port</label>
+                        <input type="number" id="hamport" name="hamport" required min="1" max="65535" placeholder="1883" class="mono">
+                    </div>
+                </div>
+                <div class="row2">
+                    <div class="field">
+                        <label for="hamu">Username</label>
+                        <input type="text" id="hamu" name="hamu" maxlength="64" placeholder="optional">
+                    </div>
+                    <div class="field">
+                        <label for="hamp">Password</label>
+                        <div class="pw">
+                            <input type="password" id="hamp" name="hamp" maxlength="64" placeholder="optional" autocomplete="new-password">
+                            <button type="button" title="Show / hide" aria-label="Show password" aria-pressed="false">
+                                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <div class="field">
+                    <label for="hamgbt">Base topic</label>
+                    <input type="text" id="hamgbt" name="hamgbt" required maxlength="64" class="mono">
+                    <div class="help">Placeholders: <b>$sn$</b> serial number, <b>$mac$</b> MAC address, <b>$model$</b> model. Ex: <span class="mono">DomoChip/$sn$</span></div>
+                </div>
+                <div class="field">
+                    <label for="hamtype">MQTT type</label>
+                    <select id="hamtype" name="hamtype">
+                        <option value="0">Generic</option>
+                        <option value="1">Generic JSON</option>
+                        <option value="2">Generic Categorized</option>
+                    </select>
+                    <div class="help" id="topics"></div>
+                </div>
+            </fieldset></div></div>
         </div>
     </div>
 </form>
@@ -47,7 +102,25 @@
         [...$('#names', root).children].forEach((field, i) => field.hidden = i >= count);
     }
 
+    // MQTT type: [current orders topic, command topic]
+    const topics = [['/order1', '/command1'], ['/order', '/command1'], ['/1/order', '/1/command']];
+
+    function showTopics() {
+        const type = +form.elements.hamtype.value;
+        const lines = [
+            [topics[type][0], type === 1 ? 'current orders: {"FP1":51,"FP2":21,...}' : 'current order of FP1'],
+            [topics[type][1], 'changes the order of FP1 (0 to 99)'],
+        ];
+        $('#topics', root).replaceChildren(...lines.map(([topic, text]) => {
+            const line = html('<div><span class="mono"></span> <span></span></div>');
+            line.firstElementChild.textContent = topic;
+            line.lastElementChild.textContent = text;
+            return line;
+        }));
+    }
+
     form.elements.fpcount.addEventListener('change', showNames);
+    form.elements.hamtype.addEventListener('change', showTopics);
 
     configForm(root, id, {
         afterLoad: (form, data) => {
@@ -55,6 +128,7 @@
             $('#board', root).textContent = wfp1 ? 'WFP1 board' : 'WFP8 board';
             $('#countField', root).hidden = wfp1;
             showNames();
+            showTopics();
         },
     });
 </script>

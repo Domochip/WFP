@@ -21,6 +21,18 @@
     </div>
 </div>
 
+<div class="card" id="mqttCard" hidden>
+    <div class="card-h">
+        <h2>MQTT</h2>
+        <span class="pill end" id="mqttState"><span class="dot"></span><span></span></span>
+    </div>
+    <div class="card-b">
+        <dl class="kv">
+            <div><dt>Connections</dt><dd data-k="mqttconnectcount"></dd></div>
+        </dl>
+    </div>
+</div>
+
 <script>
     // Runs as this part's init function (see registerPart in index_template.html):
     //   root : this part's <div data-part> element, query it with $('#x', root)
@@ -71,6 +83,11 @@
 
         $('#mcpFailed', root).hidden = !status.mcpfailed;
 
+        $('#mqttCard', root).hidden = !status.hamqttstatus;
+        if (status.hamqttstatus) {
+            $('#mqttState', root).lastElementChild.textContent = status.hamqttstatus;
+            connectionPill($('#mqttState', root), status.hamqttstatus);
+        }
         fillStatus(root, status);
         age.touch();
     }
