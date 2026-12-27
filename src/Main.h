@@ -28,7 +28,7 @@
 // model is 1, 4 or 8
 #define MODEL_WFP 8
 
-// Status LED (no longer driven by the base: to be done by the application)
+// Status LED
 // red GPIO14 (LOW level light UP)
 // green GPIO12 (LOW level light UP)
 #define STATUS_LED_SETUP pinMode(14, OUTPUT);pinMode(12, OUTPUT);
