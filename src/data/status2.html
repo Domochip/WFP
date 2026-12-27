@@ -1,0 +1,87 @@
+<style>
+    .fp { display: grid; gap: 10px; }
+    .fp + .fp { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+    .fp-b { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+    .fp-b .btn { justify-content: center; padding-left: 4px; padding-right: 4px; white-space: nowrap; }
+    .stale .fp-b { opacity: .6; }
+    @media (max-width: 640px) { .fp-b { grid-template-columns: repeat(3, 1fr); } }
+</style>
+
+<div class="card">
+    <div class="card-h">
+        <h2>Fils Pilotes<span id="l" class="ld">Loading...</span></h2>
+        <span class="pill" id="liveState"><span class="dot"></span><span>Waiting</span></span>
+        <span class="sub" id="lastRefresh"></span>
+    </div>
+    <div class="card-b">
+        <p class="err" id="mcpFailed" role="alert" hidden>MCP23017 not responding: the orders below are not applied to the outputs. Retrying every second.</p>
+        <div id="fps"></div>
+    </div>
+</div>
+
+<script>
+    // Runs as this part's init function (see registerPart in index_template.html):
+    //   root : this part's <div data-part> element, query it with $('#x', root)
+    //   id   : this part's id ('2'), used in API endpoints like '/gs' + id
+
+    // buttons: order sent, last order of its range, label
+    const orders = [[51, 99, 'Confort'], [41, 50, 'Confort-1'], [31, 40, 'Confort-2'], [21, 30, 'Eco'], [11, 20, 'Hors Gel'], [1, 10, 'Arrêt']];
+    const age = ageLabel($('#lastRefresh', root));
+
+    // Fil Pilote block (key: FP1 to FP8), created on first sight
+    function getBlock(key) {
+        let block = $(`[data-fp="${key}"]`, root);
+        if (block) return block;
+        block = html('<div class="fp"><b></b><div class="fp-b" role="group"></div></div>');
+        block.dataset.fp = key;
+        $('b', block).textContent = key;
+        $('.fp-b', block).setAttribute('aria-label', key);
+        for (const [order, , label] of orders) {
+            const button = html('<button type="button" class="btn sm"></button>');
+            button.textContent = label;
+            button.dataset.order = order;
+            $('.fp-b', block).append(button);
+        }
+        $('#fps', root).append(block);
+        return block;
+    }
+
+    function showOrder(key, value) {
+        const current = orders.find(([order, last]) => value <= last && value >= order - (order === 1 ? 1 : 0));
+        getBlock(key).querySelectorAll('button').forEach(button => {
+            const active = !!current && +button.dataset.order === current[0];
+            button.classList.toggle('primary', active);
+            button.setAttribute('aria-pressed', active);
+        });
+    }
+
+    function show(status) {
+        for (const [key, value] of Object.entries(status.liveData || {})) showOrder(key, value);
+
+        $('#mcpFailed', root).hidden = !status.mcpfailed;
+
+        fillStatus(root, status);
+        age.touch();
+    }
+
+    $('#fps', root).addEventListener('click', evt => {
+        const button = evt.target.closest('button');
+        if (!button) return;
+        const key = button.closest('.fp').dataset.fp;
+        request('GET', `/setFP?${key}=${button.dataset.order}`, null,
+            () => showOrder(key, +button.dataset.order),
+            () => toast(`${key}: order not sent`, true));
+    });
+
+    const load = () => loadStatus(root, id, { afterLoad: show });
+    load();
+
+    // live updates while the page is shown (server-sent events of this part)
+    const stopEvents = connectEvents(id, show, $('#liveState', root), load);
+
+    // Called when leaving the page
+    return function () {
+        stopEvents();
+        age.stop();
+    };
+</script>

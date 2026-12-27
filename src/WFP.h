@@ -2,6 +2,7 @@
 #define WFP_h
 
 #include "Main.h"
+#include "base/SSEServer.h"
 #include "base/Application.h"
 #include "FilsPilotes.h"
 
@@ -11,6 +12,7 @@ private:
   // -------------------- Run variables --------------------
 
   FilsPilotes _filsPilotes;
+  bool _writeFailedSent = false; // last state sent to the web pages
 
   enum class LedState : uint8_t
   {
@@ -20,11 +22,15 @@ private:
   };
   LedState _ledState = LedState::Error;
 
+  SSEServer _sse;
+
   void loadOrders(uint8_t (&orders)[FilsPilotes::MAX_COUNT]);
   void saveOrders();
   void setOrder(uint8_t fp, uint8_t order);
 
   void runStatusLed();
+
+  void broadcastStatus();
 
   void setConfigDefaultValues() override;
   bool parseConfigJSON(JsonVariant json, bool fromWebPage = false) override;

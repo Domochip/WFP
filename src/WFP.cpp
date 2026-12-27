@@ -29,8 +29,11 @@ void WFP::saveOrders()
 // fp is zero based
 void WFP::setOrder(uint8_t fp, uint8_t order)
 {
-  if (_filsPilotes.setOrder(fp, order))
-    saveOrders();
+  if (!_filsPilotes.setOrder(fp, order))
+    return;
+
+  saveOrders();
+  broadcastStatus();
 }
 
 //------------------------------------------
@@ -50,6 +53,15 @@ void WFP::runStatusLed()
   {
     STATUS_LED_WARNING
   }
+}
+
+//------------------------------------------
+// Sends the status to the opened web pages
+void WFP::broadcastStatus()
+{
+  JsonDocument json;
+  fillStatusJSON(json);
+  _sse.broadcast(json);
 }
 
 //------------------------------------------
@@ -139,14 +151,23 @@ void WFP::appInitWebServer(WebServer &server)
                 server.send(200);
               else
                 server.send(400, F("text/html"), F("No valid order received")); });
+
+  _sse.init(getAppIdChar(), server);
 }
 
 //------------------------------------------
 void WFP::appRun()
 {
   _filsPilotes.run();
+  if (_filsPilotes.isWriteFailed() != _writeFailedSent)
+  {
+    _writeFailedSent = !_writeFailedSent;
+    broadcastStatus();
+  }
 
   runStatusLed();
+
+  _sse.loop();
 }
 
 //------------------------------------------
