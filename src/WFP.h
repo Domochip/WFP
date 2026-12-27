@@ -40,7 +40,7 @@ private:
     {
       HaMqttType type;
       uint16_t port;
-      char username[64 + 1];
+      char username[32 + 1];
       char password[64 + 1];
       char baseTopic[64 + 1];
     } mqtt;

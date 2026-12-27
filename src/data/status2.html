@@ -29,10 +29,10 @@
     </div>
 </div>
 
-<div class="card" id="mqttCard" hidden>
+<div class="card" data-show="hamqttstatus" style="display:none">
     <div class="card-h">
         <h2>MQTT</h2>
-        <span class="pill end" id="mqttState"><span class="dot"></span><span></span></span>
+        <span class="pill end" id="mqttState"><span class="dot"></span><span data-k="hamqttstatus"></span></span>
     </div>
     <div class="card-b">
         <dl class="kv">
@@ -100,11 +100,7 @@
             $('#noTemp', root).hidden = Object.keys(temps).length > 0;
         }
 
-        $('#mqttCard', root).hidden = !status.hamqttstatus;
-        if (status.hamqttstatus) {
-            $('#mqttState', root).lastElementChild.textContent = status.hamqttstatus;
-            connectionPill($('#mqttState', root), status.hamqttstatus);
-        }
+        if (status.hamqttstatus) connectionPill($('#mqttState', root), status.hamqttstatus);
         fillStatus(root, status);
         age.touch();
     }

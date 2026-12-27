@@ -386,7 +386,7 @@ void WFP::appInitWebServer(WebServer &server)
               String body;
               serializeJson(json, body);
               server.sendHeader(F("Cache-Control"), F("no-cache"));
-              server.send(200, F("text/json"), body); });
+              server.send(200, F("application/json"), body); });
 
   // /setFP?FP1=51&FP2=21
   server.on(F("/setFP"), HTTP_GET, [this, &server]()
@@ -426,7 +426,7 @@ void WFP::appInitWebServer(WebServer &server)
                 }
                 String body;
                 serializeJson(json, body);
-                server.send(200, F("text/json"), body); });
+                server.send(200, F("application/json"), body); });
 
     // temperature of a sensor: /getT?ROMCode=28ff0123456789ab
     server.on(F("/getT"), HTTP_GET, [this, &server]()
@@ -449,8 +449,14 @@ void WFP::appInitWebServer(WebServer &server)
                 String body(F("{\"Temperature\": "));
                 body += String(sensor->temperature, 2);
                 body += '}';
-                server.send(200, F("text/json"), body); });
+                server.send(200, F("application/json"), body); });
   }
+
+  // this API is used by clients without authentication
+  allowAnonymous(F("/getFP"));
+  allowAnonymous(F("/setFP"));
+  allowAnonymous(F("/getL"));
+  allowAnonymous(F("/getT"));
 
   _sse.init(getAppIdChar(), server);
 }
