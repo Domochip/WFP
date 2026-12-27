@@ -3,11 +3,14 @@
 
 #include "Main.h"
 #include "base/Application.h"
+#include "FilsPilotes.h"
 
 class WFP : public Application
 {
 private:
   // -------------------- Run variables --------------------
+
+  FilsPilotes _filsPilotes;
 
   enum class LedState : uint8_t
   {
@@ -16,6 +19,10 @@ private:
     Good
   };
   LedState _ledState = LedState::Error;
+
+  void loadOrders(uint8_t (&orders)[FilsPilotes::MAX_COUNT]);
+  void saveOrders();
+  void setOrder(uint8_t fp, uint8_t order);
 
   void runStatusLed();
 

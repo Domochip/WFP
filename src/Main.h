@@ -15,19 +15,6 @@
 #define DEFAULT_AP_SSID "WirelessFP" // Default Access Point SSID
 #define DEFAULT_AP_PSK "PasswordFP"  // Default Access Point Password
 
-/*
-  FilsPilotes States :
-  - 0-10 : Arrêt
-  - 11-20 : Hors Gel
-  - 21-30 : Eco
-  - 31-40 : Confort-2
-  - 41-50 : Confort-1
-  - 51-99 : Confort
-*/
-
-// model is 1, 4 or 8
-#define MODEL_WFP 8
-
 // Status LED
 // red GPIO14 (LOW level light UP)
 // green GPIO12 (LOW level light UP)
