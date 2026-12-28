@@ -23,7 +23,7 @@ public:
 
   void setupSensors(); // set sensors to 12 bits resolution
   void startConvert(); // temperatures can be read CONVERT_MS later
-  void readTemperatures();
+  bool readTemperatures(); // true if a sensor was not there at the previous reading
 
   const std::vector<Sensor> &getSensors() const { return _sensors; }
   const Sensor *findSensor(const char *romCode) const; // nullptr if unknown

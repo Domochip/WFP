@@ -69,18 +69,26 @@ void DS18B20Bus::startConvert()
 
 //------------------------------------------
 // The bus is searched each time: sensors can be added or removed
-void DS18B20Bus::readTemperatures()
+bool DS18B20Bus::readTemperatures()
 {
+  std::vector<Sensor> previous;
+  previous.swap(_sensors);
+  bool newSensor = false;
+
   Sensor sensor;
   uint8_t data[9];
 
-  _sensors.clear();
   _ow.reset_search();
   while (_ow.search(sensor.romCode))
   {
     if (OneWire::crc8(sensor.romCode, 7) != sensor.romCode[7] || (sensor.romCode[0] != 0x10 && sensor.romCode[0] != 0x22 && sensor.romCode[0] != 0x28))
       continue;
     _sensors.push_back(sensor);
+
+    bool known = false;
+    for (const Sensor &s : previous)
+      known |= !memcmp(s.romCode, sensor.romCode, sizeof(sensor.romCode));
+    newSensor |= !known;
   }
 
   for (Sensor &s : _sensors)
@@ -110,6 +118,7 @@ void DS18B20Bus::readTemperatures()
     }
     s.temperature = raw / 16.0f;
   }
+  return newSensor;
 }
 
 //------------------------------------------

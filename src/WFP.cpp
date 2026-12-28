@@ -58,7 +58,9 @@ void WFP::runTemperatures()
     if (elapsed < DS18B20Bus::CONVERT_MS)
       return;
     _converting = false;
-    _ds18b20Bus.readTemperatures();
+    // sensors are known after the first reading only, usually after the first discovery publish
+    if (_ds18b20Bus.readTemperatures())
+      _mqttHassDiscovery.request();
     publishTemperatures();
     broadcastStatus();
     return;
