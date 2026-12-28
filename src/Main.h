@@ -12,8 +12,8 @@
 #define CUSTOM_APP_MODEL "WFP"             // also used as Github repository for OTA
 #define VERSION_NUMBER "3.4.1"
 
-#define DEFAULT_AP_SSID "WirelessFP" // Default Access Point SSID
-#define DEFAULT_AP_PSK "PasswordFP"  // Default Access Point Password
+#define DEFAULT_AP_SSID CUSTOM_APP_MODEL // Default Access Point SSID "{CUSTOM_APP_MODEL}"
+#define DEFAULT_AP_PSK "password"        // Default Access Point Password
 
 // Pin of the 1-Wire bus (WFP1 only)
 #define ONEWIRE_BUS_PIN 13
