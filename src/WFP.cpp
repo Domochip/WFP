@@ -322,6 +322,32 @@ void WFP::mqttAddHassEntities(HassDevice &hassDevice)
     hassDevice.addEntity(json, F("select"), FPSTR(fpKey));
   }
 
+  // MCP23017 (only on a WFP8): the values are in the status only when there is something to report
+  if (!_filsPilotes.isWFP1())
+  {
+    deserializeJson(json, F("{"
+                            "\"default_entity_id\":\"binary_sensor." CUSTOM_APP_MODEL "_mcp_problem\","
+                            "\"device_class\":\"problem\","
+                            "\"entity_category\":\"diagnostic\","
+                            "\"name\":\"MCP23017 Problem\","
+                            "\"object_id\":\"" CUSTOM_APP_MODEL "_mcp_problem\","
+                            "\"state_topic\":\"~/App\","
+                            "\"value_template\":\"{{ iif(value_json.mcpfailed | default(false), 'ON', 'OFF') }}\""
+                            "}"));
+    hassDevice.addEntity(json, F("binary_sensor"), F("McpProblem"));
+
+    deserializeJson(json, F("{"
+                            "\"default_entity_id\":\"sensor." CUSTOM_APP_MODEL "_mcp_resets\","
+                            "\"entity_category\":\"diagnostic\","
+                            "\"icon\":\"mdi:restart-alert\","
+                            "\"name\":\"MCP23017 Resets\","
+                            "\"object_id\":\"" CUSTOM_APP_MODEL "_mcp_resets\","
+                            "\"state_topic\":\"~/App\","
+                            "\"value_template\":\"{{ value_json.mcpresets | default(0) }}\""
+                            "}"));
+    hassDevice.addEntity(json, F("sensor"), F("McpResets"));
+  }
+
   // temperature sensors (none on a WFP8)
   char romCode[17];
   for (const DS18B20Bus::Sensor &sensor : _ds18b20Bus.getSensors())
