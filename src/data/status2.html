@@ -1,13 +1,46 @@
 <style>
-    .fp { display: grid; gap: 10px; }
-    .fp + .fp { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
-    .fp-h { display: flex; align-items: baseline; gap: 8px; }
-    .fp-h span { color: var(--muted); font-size: 13px; }
-    .fp-b { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
-    .fp-b .btn { justify-content: center; padding-left: 4px; padding-right: 4px; white-space: nowrap; }
-    .stale .fp-b { opacity: .6; }
+    /* one color per order (data-m: index in orders) */
+    [data-m="0"] { --m: #c2410c; }
+    [data-m="1"] { --m: #b45309; }
+    [data-m="2"] { --m: #8a6100; }
+    [data-m="3"] { --m: #15803d; }
+    [data-m="4"] { --m: #1d66c2; }
+    [data-m="5"] { --m: #5b6270; }
+    :root[data-theme=dark] [data-m="0"] { --m: #ff8a5c; }
+    :root[data-theme=dark] [data-m="1"] { --m: #fbab4a; }
+    :root[data-theme=dark] [data-m="2"] { --m: #e5c04b; }
+    :root[data-theme=dark] [data-m="3"] { --m: #4ccf88; }
+    :root[data-theme=dark] [data-m="4"] { --m: #6aa9ff; }
+    :root[data-theme=dark] [data-m="5"] { --m: #a3abba; }
+
+    /* table: one row per output, one column per order */
+    .fp, .fp-cols { display: grid; grid-template-columns: minmax(90px, 1.6fr) repeat(6, 1fr); align-items: center; }
+    .fp-cols { padding-bottom: 8px; }
+    .fp-cols div { display: grid; justify-items: center; gap: 3px; color: var(--m); font-size: 12px; font-weight: 600; }
+    .fp-cols .short { display: none; }
+    .fp { border-top: 1px solid var(--line); }
+    .fp:hover { background: var(--surface-2); }
+    .fp-n { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .fp-n small { margin-left: 6px; color: var(--muted); font-size: 12px; font-weight: 400; }
+    .fp button { display: grid; place-items: center; height: 40px; padding: 0; border: 0; background: none; cursor: pointer; }
+    .fp i { width: 14px; height: 14px; border: 1.5px solid var(--faint); border-radius: 50%; }
+    .fp button:hover i { border-color: var(--m); }
+    .fp button[aria-pressed=true] i { width: 24px; height: 24px; border: 7px solid var(--m); }
+    .stale #fps { opacity: .6; }
+
+    /* "All outputs" dialog */
+    .fp-all { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .fp-all button { display: grid; justify-items: center; gap: 6px; padding: 14px 4px; border: 1px solid var(--line); border-radius: 12px; background: none; color: var(--m); font-size: 13px; font-weight: 600; cursor: pointer; }
+    .fp-all button:hover { border-color: var(--m); }
+
     #mcpResets.warn { color: var(--warn); font-weight: 600; }
-    @media (max-width: 640px) { .fp-b { grid-template-columns: repeat(3, 1fr); } }
+    @media (max-width: 640px) {
+        .fp, .fp-cols { grid-template-columns: 82px repeat(6, 1fr); }
+        .fp-cols div { font-size: 11px; }
+        .fp-cols .long, .fp-n small { display: none; }
+        .fp-cols .short { display: inline; }
+        .fp-n { font-size: 13px; }
+    }
 </style>
 
 <div class="card">
@@ -15,11 +48,12 @@
         <h2>Fils Pilotes<span id="l" class="ld">Loading...</span></h2>
         <span class="pill" id="liveState"><span class="dot"></span><span>Waiting</span></span>
         <span class="sub" id="lastRefresh"></span>
+        <button type="button" class="btn sm" id="allBtn" hidden>All outputs</button>
     </div>
     <div class="card-b">
         <p class="err" id="mcpFailed" role="alert" hidden>MCP23017 not responding: the orders below are not applied to the outputs. Retrying every second.</p>
         <p id="mcpResets" hidden></p>
-        <div id="fps"></div>
+        <div id="fps"><div class="fp-cols" aria-hidden="true"><span></span></div></div>
     </div>
 </div>
 
@@ -48,48 +82,66 @@
     //   root : this part's <div data-part> element, query it with $('#x', root)
     //   id   : this part's id ('2'), used in API endpoints like '/gs' + id
 
-    // buttons: order sent, last order of its range, label
-    const orders = [[51, 99, 'Confort'], [41, 50, 'Confort-1'], [31, 40, 'Confort-2'], [21, 30, 'Eco'], [11, 20, 'Hors Gel'], [1, 10, 'Arrêt']];
+    // columns: order sent, last order of its range, label, label on phones, icon
+    const sun = '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>';
+    // small "-1" / "-2" at the top right of the sun
+    const minus = n => `<text x="21" y="9" font-size="12" font-weight="700" fill="currentColor" stroke="none">-${n}</text>`;
+    const orders = [
+        [51, 99, 'Confort', 'Conf.', sun],
+        [41, 50, 'Confort-1', 'C-1', sun + minus(1)],
+        [31, 40, 'Confort-2', 'C-2', sun + minus(2)],
+        [21, 30, 'Eco', 'Eco', '<path d="M5 19C4 10 10 5 20 4c0 10-4 16-12 15"/><path d="M4 21c2-5 5-8 9-10"/>'],
+        [11, 20, 'Hors Gel', 'Gel', '<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9.5 4.5 12 7l2.5-2.5M9.5 19.5 12 17l2.5 2.5"/>'],
+        [1, 10, 'Arrêt', 'Arrêt', '<path d="M12 3v9M6.6 7a8 8 0 1 0 10.8 0"/>'],
+    ];
+    const icon = m => `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" overflow="visible" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${orders[m][4]}</svg>`;
     const age = ageLabel($('#lastRefresh', root));
     let names = {};
 
-    // Fil Pilote block (key: FP1 to FP8), created on first sight
-    function getBlock(key) {
-        let block = $(`[data-fp="${key}"]`, root);
-        if (block) return block;
-        block = html('<div class="fp"><div class="fp-h"><b></b><span></span></div><div class="fp-b" role="group"></div></div>');
-        block.dataset.fp = key;
-        $('b', block).textContent = key;
-        $('.fp-b', block).setAttribute('aria-label', key);
-        for (const [order, , label] of orders) {
-            const button = html('<button type="button" class="btn sm"></button>');
-            button.textContent = label;
-            button.dataset.order = order;
-            $('.fp-b', block).append(button);
-        }
-        $('#fps', root).append(block);
-        showName(block);
-        return block;
+    $('.fp-cols', root).insertAdjacentHTML('beforeend', orders.map(([, , label, short], m) =>
+        `<div data-m="${m}">${icon(m)}<span class="long">${label}</span><span class="short">${short}</span></div>`).join(''));
+
+    // Fil Pilote row (key: FP1 to FP8), created on first sight
+    function getRow(key) {
+        let row = $(`[data-fp="${key}"]`, root);
+        if (row) return row;
+        row = html('<div class="fp" role="group"><div class="fp-n"><span></span><small></small></div>' + orders.map(([, , label], m) =>
+            `<button type="button" data-m="${m}" title="${label}" aria-label="${label}"><i></i></button>`).join('') + '</div>');
+        row.dataset.fp = key;
+        $('#fps', root).append(row);
+        showName(row);
+        return row;
     }
 
-    function showName(block) {
-        $('.fp-h span', block).textContent = names[block.dataset.fp] || '';
+    // name given in Settings followed by the output, or the output only
+    function showName(row) {
+        const key = row.dataset.fp;
+        const name = names[key];
+        $('.fp-n span', row).textContent = name || key;
+        $('.fp-n small', row).textContent = name ? key : '';
+        $('.fp-n', row).title = name ? `${name} (${key})` : key;
+        row.setAttribute('aria-label', name || key);
     }
 
     function showOrder(key, value) {
-        const current = orders.find(([order, last]) => value <= last && value >= order - (order === 1 ? 1 : 0));
-        getBlock(key).querySelectorAll('button').forEach(button => {
-            const active = !!current && +button.dataset.order === current[0];
-            button.classList.toggle('primary', active);
-            button.setAttribute('aria-pressed', active);
-        });
+        const current = orders.findIndex(([order, last]) => value <= last && value >= order - (order === 1 ? 1 : 0));
+        getRow(key).querySelectorAll('button').forEach(button => button.setAttribute('aria-pressed', +button.dataset.m === current));
+    }
+
+    // Sends the order of column m to one or several outputs
+    function sendOrder(keys, m) {
+        const order = orders[m][0];
+        request('GET', '/setFP?' + keys.map(key => `${key}=${order}`).join('&'), null,
+            () => keys.forEach(key => showOrder(key, order)),
+            () => toast(`${keys.join(', ')}: order not sent`, true));
     }
 
     function show(status) {
         const live = status.liveData || {};
         // outputs no longer used (number of outputs changed)
-        root.querySelectorAll('.fp').forEach(block => { if (!(block.dataset.fp in live)) block.remove(); });
+        root.querySelectorAll('.fp').forEach(row => { if (!(row.dataset.fp in live)) row.remove(); });
         for (const [key, value] of Object.entries(live)) showOrder(key, value);
+        $('#allBtn', root).hidden = Object.keys(live).length < 2;
 
         $('#mcpFailed', root).hidden = !status.mcpfailed;
         // one or two resets may be interference, more is probably a hardware problem
@@ -115,11 +167,22 @@
 
     $('#fps', root).addEventListener('click', evt => {
         const button = evt.target.closest('button');
-        if (!button) return;
-        const key = button.closest('.fp').dataset.fp;
-        request('GET', `/setFP?${key}=${button.dataset.order}`, null,
-            () => showOrder(key, +button.dataset.order),
-            () => toast(`${key}: order not sent`, true));
+        if (button) sendOrder([button.closest('.fp').dataset.fp], button.dataset.m);
+    });
+
+    // same order for all outputs, chosen in a dialog
+    $('#allBtn', root).addEventListener('click', () => {
+        const dialog = html('<dialog class="dialog"><h3>All outputs</h3><div class="fp-all">' + orders.map(([, , label], m) =>
+            `<button type="button" data-m="${m}">${icon(m)}${label}</button>`).join('') + '</div><div class="dlg-actions"><button type="button" class="btn">Cancel</button></div></dialog>');
+        dialog.addEventListener('close', () => dialog.remove());
+        dialog.addEventListener('click', evt => {
+            const button = evt.target.closest('button');
+            if (!button) return;
+            if (button.dataset.m) sendOrder([...root.querySelectorAll('.fp')].map(row => row.dataset.fp), button.dataset.m);
+            dialog.close();
+        });
+        document.body.append(dialog);
+        dialog.showModal();
     });
 
     const load = () => loadStatus(root, id, { afterLoad: show });
