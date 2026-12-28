@@ -6,6 +6,7 @@
     .fp-b { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
     .fp-b .btn { justify-content: center; padding-left: 4px; padding-right: 4px; white-space: nowrap; }
     .stale .fp-b { opacity: .6; }
+    #mcpResets.warn { color: var(--warn); font-weight: 600; }
     @media (max-width: 640px) { .fp-b { grid-template-columns: repeat(3, 1fr); } }
 </style>
 
@@ -17,6 +18,7 @@
     </div>
     <div class="card-b">
         <p class="err" id="mcpFailed" role="alert" hidden>MCP23017 not responding: the orders below are not applied to the outputs. Retrying every second.</p>
+        <p id="mcpResets" hidden></p>
         <div id="fps"></div>
     </div>
 </div>
@@ -90,6 +92,12 @@
         for (const [key, value] of Object.entries(live)) showOrder(key, value);
 
         $('#mcpFailed', root).hidden = !status.mcpfailed;
+        // one or two resets may be interference, more is probably a hardware problem
+        const resets = status.mcpresets || 0;
+        const mcpResets = $('#mcpResets', root);
+        mcpResets.hidden = !resets;
+        mcpResets.classList.toggle('warn', resets >= 3);
+        mcpResets.textContent = resets >= 3 ? `MCP23017 has been reset ${resets} times since startup: possible hardware problem on the board.` : `MCP23017 resets repaired since startup: ${resets}`;
 
         // sensors: only on a WFP1
         $('#tempCard', root).hidden = !status.at;

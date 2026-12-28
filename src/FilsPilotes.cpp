@@ -13,6 +13,8 @@ static constexpr uint8_t WFP8_PINS[FilsPilotes::MAX_COUNT * 2] = {0, 1, 2, 3, 4,
 static constexpr uint8_t MCP23017_ADDRESS = 0x20;
 static constexpr uint8_t MCP23017_IODIRA = 0x00;
 static constexpr uint8_t MCP23017_OLATA = 0x14;
+static constexpr uint32_t MCP23017_CHECK_MS = 10000;
+static constexpr uint32_t MCP23017_RETRY_MS = 1000;
 
 // timings of the professional recommendation for "fil pilote" systems (LCIE 103-16, annex 4)
 static constexpr uint32_t CONFORT_PERIOD_MS = 300000;
@@ -55,6 +57,60 @@ bool FilsPilotes::writeMCP23017(uint8_t reg, uint16_t value)
   Wire.write((uint8_t)(value & 0xFF));
   Wire.write((uint8_t)(value >> 8));
   return Wire.endTransmission() == 0;
+}
+
+// Reads a pair of registers (port A then port B)
+bool FilsPilotes::readMCP23017(uint8_t reg, uint16_t &value)
+{
+  Wire.beginTransmission(MCP23017_ADDRESS);
+  Wire.write(reg);
+  if (Wire.endTransmission(false) != 0 || Wire.requestFrom(MCP23017_ADDRESS, (uint8_t)2) != 2)
+    return false;
+  value = Wire.read();
+  value |= Wire.read() << 8;
+  return true;
+}
+
+//------------------------------------------
+// Optocouplers are ON when their pin is LOW
+uint16_t FilsPilotes::getMcpOutputs() const
+{
+  uint16_t value = 0xFFFF;
+  for (uint8_t i = 0; i < MAX_COUNT * 2; i++)
+    if (bitRead(_signals, i))
+      bitClear(value, WFP8_PINS[i]);
+  return value;
+}
+
+//------------------------------------------
+// After a reset of the MCP23017 alone, all its pins are inputs: no signal is sent anymore
+// (its RESET pin and 3.3V are shared with the ESP8266: a reset button press or a power cut restarts both)
+void FilsPilotes::checkMcp()
+{
+  _mcpMillis = millis();
+
+  uint16_t directions, outputs;
+  if (!readMCP23017(MCP23017_IODIRA, directions) || !readMCP23017(MCP23017_OLATA, outputs))
+  {
+    setMcpFailed(true);
+    return;
+  }
+  if (directions == 0 && outputs == getMcpOutputs())
+    return;
+
+  _mcpResetCount++;
+  LOG_SERIAL_PRINTLN(F("MCP23017 has been reset"));
+  writeOutputs(true);
+}
+
+//------------------------------------------
+void FilsPilotes::setMcpFailed(bool failed)
+{
+  if (failed)
+    _mcpMillis = millis();
+  if (failed != _mcpFailed)
+    LOG_SERIAL_PRINTLN(failed ? F("MCP23017 not responding") : F("MCP23017 responding again"));
+  _mcpFailed = failed;
 }
 
 //------------------------------------------
@@ -190,20 +246,10 @@ void FilsPilotes::writeOutputs(bool init /* = false */)
     return;
   }
 
-  uint16_t value = 0xFFFF;
-  for (uint8_t i = 0; i < MAX_COUNT * 2; i++)
-    if (bitRead(_signals, i))
-      bitClear(value, WFP8_PINS[i]);
-
   if (init)
     Wire.status(); // frees the bus if a transfer was interrupted
 
-  bool failed = !writeMCP23017(MCP23017_OLATA, value) || (init && !writeMCP23017(MCP23017_IODIRA, 0));
-  if (failed)
-    _writeFailedMillis = millis();
-  if (failed != _writeFailed)
-    LOG_SERIAL_PRINTLN(failed ? F("MCP23017 not responding") : F("MCP23017 responding again"));
-  _writeFailed = failed;
+  setMcpFailed(!writeMCP23017(MCP23017_OLATA, getMcpOutputs()) || (init && !writeMCP23017(MCP23017_IODIRA, 0)));
 }
 
 //------------------------------------------
@@ -211,6 +257,14 @@ void FilsPilotes::run()
 {
   runSteps();
 
-  if (_writeFailed && millis() - _writeFailedMillis >= 1000)
-    writeOutputs(true);
+  if (_wfp1)
+    return;
+
+  if (_mcpFailed)
+  {
+    if (millis() - _mcpMillis >= MCP23017_RETRY_MS)
+      writeOutputs(true);
+  }
+  else if (millis() - _mcpMillis >= MCP23017_CHECK_MS)
+    checkMcp();
 }

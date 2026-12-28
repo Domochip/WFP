@@ -53,7 +53,9 @@ private:
   FilsPilotes _filsPilotes;
   bool _ordersChanged = false; // orders to be saved
   unsigned long _ordersChangedMillis = 0; // first change not saved yet
-  bool _writeFailedSent = false; // last state sent to the web pages and MQTT
+  // last MCP23017 state sent to the web pages and MQTT
+  bool _mcpFailedSent = false;
+  uint16_t _mcpResetCountSent = 0;
 
   // WFP1 only
   DS18B20Bus _ds18b20Bus{ONEWIRE_BUS_PIN};

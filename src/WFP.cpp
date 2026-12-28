@@ -497,8 +497,10 @@ void WFP::fillStatusJSON(JsonVariant json)
 {
   fillOrdersJSON(json[F("liveData")].to<JsonObject>());
 
-  if (_filsPilotes.isWriteFailed())
+  if (_filsPilotes.isMcpFailed())
     json[F("mcpfailed")] = true;
+  if (_filsPilotes.getMcpResetCount())
+    json[F("mcpresets")] = _filsPilotes.getMcpResetCount();
 
   if (_filsPilotes.isWFP1())
   {
@@ -662,9 +664,10 @@ void WFP::appRun()
     runMqtt();
 
   _filsPilotes.run();
-  if (_filsPilotes.isWriteFailed() != _writeFailedSent)
+  if (_filsPilotes.isMcpFailed() != _mcpFailedSent || _filsPilotes.getMcpResetCount() != _mcpResetCountSent)
   {
-    _writeFailedSent = !_writeFailedSent;
+    _mcpFailedSent = _filsPilotes.isMcpFailed();
+    _mcpResetCountSent = _filsPilotes.getMcpResetCount();
     _needPublish = true;
     broadcastStatus();
   }

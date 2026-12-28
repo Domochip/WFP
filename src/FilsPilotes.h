@@ -24,7 +24,9 @@ public:
   // detects the board, then applies orders (MAX_COUNT values)
   void begin(const uint8_t *orders, uint8_t count);
   bool isWFP1() const { return _wfp1; }
-  bool isWriteFailed() const { return _writeFailed; } // WFP8: MCP23017 not responding, orders not applied
+  // WFP8 only
+  bool isMcpFailed() const { return _mcpFailed; }            // MCP23017 not responding, orders not applied
+  uint16_t getMcpResetCount() const { return _mcpResetCount; } // MCP23017 resets found (and repaired) since startup
 
   // number of Fils Pilotes used: always 1 on a WFP1, unused outputs send no signal
   void setCount(uint8_t count);
@@ -35,7 +37,7 @@ public:
   uint8_t getOrder(uint8_t fp) const { return _orders[fp]; }
   const uint8_t *getOrders() const { return _orders; }
 
-  void run(); // Confort-1/-2 signals, retries a failed MCP23017 write
+  void run(); // Confort-1/-2 signals, MCP23017 check
   // a Confort-1/-2 signal is in progress: the loop must not be blocked (its length is the order)
   bool isConfortSignalActive() const;
 
@@ -63,8 +65,9 @@ private:
   uint8_t _count = 0;
   uint8_t _orders[MAX_COUNT];
   uint16_t _signals = 0; // half-waves sent: bit fp*2 is the positive one, bit fp*2+1 the negative one
-  bool _writeFailed = false;
-  unsigned long _writeFailedMillis = 0;
+  bool _mcpFailed = false;
+  unsigned long _mcpMillis = 0; // last check or failure of the MCP23017
+  uint16_t _mcpResetCount = 0;
   Step _steps[MAX_COUNT] = {};
   unsigned long _stepMillis[MAX_COUNT]; // start of the step
 
@@ -72,6 +75,10 @@ private:
   static bool isCyclic(Mode mode) { return mode == Mode::Confort1 || mode == Mode::Confort2; }
   static bool detectWFP8();
   static bool writeMCP23017(uint8_t reg, uint16_t value);
+  static bool readMCP23017(uint8_t reg, uint16_t &value);
+  uint16_t getMcpOutputs() const;
+  void checkMcp();
+  void setMcpFailed(bool failed);
 
   void setStep(uint8_t fp, Step step);
   void runSteps();
