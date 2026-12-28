@@ -330,6 +330,11 @@ void WFP::mqttAddHassEntities(HassDevice &hassDevice)
 //------------------------------------------
 void WFP::runMqtt()
 {
+  // connecting to the broker and requesting GitHub block the loop for a few seconds: not during a Confort-1/-2 signal
+  bool confortSignalActive = _filsPilotes.isConfortSignalActive();
+  if (confortSignalActive && !_mqttMan.connected())
+    return;
+
   _mqttMan.loop();
 
   // publish Home Assistant discovery data when requested, then the states
@@ -352,7 +357,8 @@ void WFP::runMqtt()
   }
 
   // publish update information when requested and once a day
-  _mqttUpdate.run(_mqttMan);
+  if (!confortSignalActive)
+    _mqttUpdate.run(_mqttMan);
 }
 
 //------------------------------------------

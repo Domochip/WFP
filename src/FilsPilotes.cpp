@@ -85,7 +85,7 @@ void FilsPilotes::setCount(uint8_t count)
     applyOrder(i);
   for (uint8_t i = _count; i < oldCount; i++)
   {
-    stopTickers(i);
+    bitClear(_confortSignalActive, i);
     setSignals(i, false, false);
   }
   writeOutputs();
@@ -113,51 +113,41 @@ bool FilsPilotes::setOrder(uint8_t fp, uint8_t order)
 // Prepares the signal of the current order (writeOutputs to be called next)
 void FilsPilotes::applyOrder(uint8_t fp)
 {
-  stopTickers(fp);
-
   Mode mode = getMode(_orders[fp]);
   // Arrêt: positive only, Hors Gel: negative only, Eco: both, others: none
   setSignals(fp, mode == Mode::Arret || mode == Mode::Eco, mode == Mode::HorsGel || mode == Mode::Eco);
 
-  // Tickers are "scheduled accurate": called from the main context (I2C allowed) at the next yield(),
-  // so the length of the signal stays right even if the loop is blocked by a network access
-  if (mode == Mode::Confort1 || mode == Mode::Confort2)
-    _periodTickers[fp].attach_ms_scheduled_accurate(CONFORT_PERIOD_MS, [this, fp]()
-                                                    { startSignal(fp); });
-}
-
-void FilsPilotes::stopTickers(uint8_t fp)
-{
-  _periodTickers[fp].detach();
-  _signalTickers[fp].detach();
+  // Confort-1/-2: first signal in 5 minutes
+  _periodMillis[fp] = millis();
+  bitClear(_confortSignalActive, fp);
 }
 
 //------------------------------------------
-// Confort-1/-2: full signal during 3s/7s
-void FilsPilotes::startSignal(uint8_t fp)
+// Confort-1/-2: full signal during 3s/7s every 5 minutes
+void FilsPilotes::runSignals()
 {
-  Mode mode = getMode(_orders[fp]);
-  // already scheduled when the order or the count changed
-  if (fp >= _count || (mode != Mode::Confort1 && mode != Mode::Confort2))
-    return;
+  bool changed = false;
+  for (uint8_t i = 0; i < _count; i++)
+  {
+    Mode mode = getMode(_orders[i]);
+    if (mode != Mode::Confort1 && mode != Mode::Confort2)
+      continue;
 
-  setSignals(fp, true, true);
-  writeOutputs();
-  // stopped by its first call (no "once" version of this kind of Ticker)
-  _signalTickers[fp].attach_ms_scheduled_accurate(mode == Mode::Confort1 ? CONFORT1_SIGNAL_MS : CONFORT2_SIGNAL_MS, [this, fp]()
-                                                  { endSignal(fp); });
-}
+    bool active = bitRead(_confortSignalActive, i);
+    uint32_t duration = !active ? CONFORT_PERIOD_MS : (mode == Mode::Confort1 ? CONFORT1_SIGNAL_MS : CONFORT2_SIGNAL_MS);
+    if (millis() - _periodMillis[i] < duration)
+      continue;
 
-void FilsPilotes::endSignal(uint8_t fp)
-{
-  _signalTickers[fp].detach();
+    active = !active;
+    if (active)
+      _periodMillis[i] = millis();
+    bitWrite(_confortSignalActive, i, active);
+    setSignals(i, active, active);
+    changed = true;
+  }
 
-  Mode mode = getMode(_orders[fp]);
-  if (fp >= _count || (mode != Mode::Confort1 && mode != Mode::Confort2))
-    return;
-
-  setSignals(fp, false, false);
-  writeOutputs();
+  if (changed)
+    writeOutputs();
 }
 
 //------------------------------------------
@@ -201,6 +191,8 @@ void FilsPilotes::writeOutputs(bool init /* = false */)
 //------------------------------------------
 void FilsPilotes::run()
 {
+  runSignals();
+
   if (_writeFailed && millis() - _writeFailedMillis >= 1000)
     writeOutputs(true);
 }

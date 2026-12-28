@@ -2,7 +2,6 @@
 #define FilsPilotes_h
 
 #include "Main.h"
-#include <Ticker.h>
 
 /*
   Orders :
@@ -36,7 +35,9 @@ public:
   uint8_t getOrder(uint8_t fp) const { return _orders[fp]; }
   const uint8_t *getOrders() const { return _orders; }
 
-  void run(); // retries a failed MCP23017 write
+  void run(); // Confort-1/-2 signals, retries a failed MCP23017 write
+  // a Confort-1/-2 signal is in progress: the loop must not be blocked (its length is the order)
+  bool isConfortSignalActive() const { return _confortSignalActive; }
 
 private:
   enum class Mode : uint8_t
@@ -55,17 +56,15 @@ private:
   uint16_t _signals = 0; // half-waves sent: bit fp*2 is the positive one, bit fp*2+1 the negative one
   bool _writeFailed = false;
   unsigned long _writeFailedMillis = 0;
-  Ticker _periodTickers[MAX_COUNT]; // Confort-1/-2: signal every 5 minutes
-  Ticker _signalTickers[MAX_COUNT]; // Confort-1/-2: end of the signal
+  unsigned long _periodMillis[MAX_COUNT]; // Confort-1/-2: start of the current 5 minutes period
+  uint8_t _confortSignalActive = 0;       // Confort-1/-2: signal in progress (one bit per Fil Pilote)
 
   static Mode getMode(uint8_t order);
   static bool detectWFP8();
   static bool writeMCP23017(uint8_t reg, uint16_t value);
 
   void applyOrder(uint8_t fp);
-  void stopTickers(uint8_t fp);
-  void startSignal(uint8_t fp);
-  void endSignal(uint8_t fp);
+  void runSignals();
   void setSignals(uint8_t fp, bool positive, bool negative);
   void writeOutputs(bool init = false);
 };
