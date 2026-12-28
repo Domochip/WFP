@@ -76,11 +76,15 @@
                     </select>
                     <div class="help" id="topics"></div>
                 </div>
-                <div class="field" id="periodField" hidden>
+                <div class="field">
                     <label for="haupperiod">Upload period</label>
                     <input type="number" id="haupperiod" name="haupperiod" required min="15" max="300" placeholder="15 to 300" class="mono">
-                    <div class="help">Temperatures, in seconds.</div>
+                    <div class="help" id="periodHelp"></div>
                 </div>
+                <label class="switch">
+                    <span class="txt"><b>Home Assistant discovery</b><span id="hassHelp"></span></span>
+                    <input id="hamhassde" name="hamhassde" type="checkbox">
+                </label>
             </fieldset></div></div>
         </div>
     </div>
@@ -120,6 +124,7 @@
             [topics[type][1], 'changes the order of FP1 (0 to 99)'],
         ];
         if (wfp1) lines.push([topics[type][2], type === 1 ? 'temperatures: {"<romcode>":21.50,...}' : 'temperature of a sensor']);
+        lines.push(['/Core, /WiFi, /App', 'module status (JSON)'], ['/update/install', 'updates the firmware (latest or a version)']);
         $('#topics', root).replaceChildren(...lines.map(([topic, text]) => {
             const line = html('<div><span class="mono"></span> <span></span></div>');
             line.firstElementChild.textContent = topic;
@@ -137,7 +142,8 @@
             $('#board', root).textContent = wfp1 ? 'WFP1 board' : 'WFP8 board';
             $('#countField', root).hidden = wfp1;
             $('#tempHelp', root).hidden = !wfp1;
-            $('#periodField', root).hidden = !wfp1;
+            $('#periodHelp', root).textContent = `${wfp1 ? 'Temperatures and module status' : 'Module status'}, in seconds.`;
+            $('#hassHelp', root).textContent = `Announce the ${wfp1 ? 'output and the temperature sensors' : 'outputs'} automatically`;
             showNames();
             showTopics();
         },

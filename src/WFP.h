@@ -34,7 +34,7 @@ private:
   {
     HaProtocol protocol;
     char hostname[64 + 1];
-    uint16_t uploadPeriod; // temperatures, in seconds
+    uint16_t uploadPeriod; // module status and temperatures, in seconds
 
     struct
     {
@@ -43,13 +43,15 @@ private:
       char username[32 + 1];
       char password[64 + 1];
       char baseTopic[64 + 1];
+      bool hassDiscoveryEnabled;
+      char hassDiscoveryPrefix[32 + 1];
     } mqtt;
   } _ha;
 
   // -------------------- Run variables --------------------
 
   FilsPilotes _filsPilotes;
-  bool _writeFailedSent = false; // last state sent to the web pages
+  bool _writeFailedSent = false; // last state sent to the web pages and MQTT
 
   // WFP1 only
   DS18B20Bus _ds18b20Bus{ONEWIRE_BUS_PIN};
@@ -63,6 +65,12 @@ private:
     Good
   };
   LedState _ledState = LedState::Error;
+
+  MqttUpdate _mqttUpdate;
+  MqttHassDiscovery _mqttHassDiscovery;
+  bool _hassCleanup = false; // fewer outputs: the unused ones must be removed from Home Assistant
+  bool _needPublish = false; // module status
+  unsigned long _lastPublishMillis = 0;
 
   MQTTMan _mqttMan;
   SSEServer _sse;
@@ -79,9 +87,13 @@ private:
   void getOrderTopic(char (&topic)[topicSize], uint8_t fp, bool command);
   void fillOrdersJSON(JsonObject json);
   void publishOrder(uint8_t fp);
+  void getTemperatureTopic(char (&topic)[topicSize], const char *romCode);
   void publishTemperatures();
+  void runMqtt();
   void mqttConnectedCallback();
   void mqttMessageCallback(char *topic, uint8_t *payload, unsigned int length);
+  bool mqttPublishHassDiscovery();
+  void mqttAddHassEntities(HassDevice &hassDevice) override;
 
   void broadcastStatus();
 
