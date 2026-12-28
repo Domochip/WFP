@@ -18,15 +18,6 @@
 // Pin of the 1-Wire bus (WFP1 only)
 #define ONEWIRE_BUS_PIN 13
 
-// Status LED
-// red GPIO14 (LOW level light UP)
-// green GPIO12 (LOW level light UP)
-#define STATUS_LED_SETUP pinMode(14, OUTPUT);pinMode(12, OUTPUT);
-#define STATUS_LED_OFF digitalWrite(14, HIGH);digitalWrite(12, HIGH);
-#define STATUS_LED_ERROR digitalWrite(14, LOW);digitalWrite(12, HIGH);
-#define STATUS_LED_WARNING digitalWrite(14, LOW);digitalWrite(12, LOW);
-#define STATUS_LED_GOOD digitalWrite(14, HIGH);digitalWrite(12, LOW);
-
 // Control SSEServer code (To be used by Application if Server-sent events are needed)
 #define SSE_SERVER_ENABLED 1
 #define SSE_SERVER_MAX_CLIENTS 2

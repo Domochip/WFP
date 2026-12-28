@@ -81,6 +81,7 @@ private:
 
   void startConvert();
   void runTemperatures();
+  void setStatusLed(LedState state);
   void runStatusLed();
 
   static constexpr size_t topicSize = MQTTMan::baseTopicSize + 30; // longest: "/<16 characters romcode>/temperature"

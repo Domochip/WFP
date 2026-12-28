@@ -1,6 +1,10 @@
 #include "WFP.h"
 #include "base/WifiMan.h"
 
+// status LED: red and green, lit when LOW
+static constexpr uint8_t LED_RED_PIN = 14;
+static constexpr uint8_t LED_GREEN_PIN = 12;
+
 static constexpr uint16_t DEFAULT_CONVERT_PERIOD = 30; // seconds, without MQTT
 
 static const char ORDERS_FILE[] = "/FPState.bin";
@@ -72,22 +76,19 @@ void WFP::runTemperatures()
 }
 
 //------------------------------------------
+void WFP::setStatusLed(LedState state)
+{
+  _ledState = state;
+  digitalWrite(LED_RED_PIN, state == LedState::Good ? HIGH : LOW);
+  digitalWrite(LED_GREEN_PIN, state == LedState::Error ? HIGH : LOW);
+}
+
 // Red at startup, orange when the WiFi network is lost, green when connected (or Access Point only)
 void WFP::runStatusLed()
 {
   LedState state = (WiFi.isConnected() || WiFi.getMode() == WIFI_AP) ? LedState::Good : LedState::Warning;
-  if (state == _ledState)
-    return;
-  _ledState = state;
-
-  if (state == LedState::Good)
-  {
-    STATUS_LED_GOOD
-  }
-  else
-  {
-    STATUS_LED_WARNING
-  }
+  if (state != _ledState)
+    setStatusLed(state);
 }
 
 //------------------------------------------
@@ -349,12 +350,14 @@ void WFP::runMqtt()
 
   // publish Core, WiFi and WFP status every upload period
   if (millis() - _lastPublishMillis >= _ha.uploadPeriod * 1000UL)
+  {
+    _lastPublishMillis += _ha.uploadPeriod * 1000UL;
     _needPublish = true;
+  }
 
   if (_needPublish && _mqttMan.connected())
   {
     _needPublish = false;
-    _lastPublishMillis = millis();
     mqttPublishAllStatus(_mqttMan);
   }
 
@@ -506,8 +509,9 @@ bool WFP::appInit(bool reInit /* = false */)
 {
   if (!reInit)
   {
-    STATUS_LED_SETUP
-    STATUS_LED_ERROR
+    pinMode(LED_RED_PIN, OUTPUT);
+    pinMode(LED_GREEN_PIN, OUTPUT);
+    setStatusLed(LedState::Error);
 
     uint8_t orders[FilsPilotes::MAX_COUNT];
     loadOrders(orders);
@@ -533,6 +537,9 @@ bool WFP::appInit(bool reInit /* = false */)
                  { mqttMessageCallback(topic, payload, length); }, [this]()
                  { broadcastStatus(); });
 
+  // restart the publish period
+  _lastPublishMillis = millis();
+
   // publish update information (init and reinit) and restart the daily period
   _mqttUpdate.request();
 
@@ -552,10 +559,10 @@ void WFP::appInitWebServer(WebServer &server)
               SERVER_KEEPALIVE_FALSE()
               JsonDocument json;
               fillStatusJSON(json);
-              String body;
-              serializeJson(json, body);
               server.sendHeader(F("Cache-Control"), F("no-cache"));
-              server.send(200, F("application/json"), body); });
+              server.setContentLength(measureJson(json));
+              server.send(200, F("application/json"), "");
+              { auto client = server.client(); serializeJson(json, client); } });
 
   // /setFP?FP1=51&FP2=21
   server.on(F("/setFP"), HTTP_GET, [this, &server]()
@@ -593,9 +600,9 @@ void WFP::appInitWebServer(WebServer &server)
                   sensor.getRomCodeString(romCode);
                   list.add(romCode);
                 }
-                String body;
-                serializeJson(json, body);
-                server.send(200, F("application/json"), body); });
+                server.setContentLength(measureJson(json));
+                server.send(200, F("application/json"), "");
+                { auto client = server.client(); serializeJson(json, client); } });
 
     // temperature of a sensor: /getT?ROMCode=28ff0123456789ab
     server.on(F("/getT"), HTTP_GET, [this, &server]()
