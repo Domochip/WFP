@@ -340,6 +340,8 @@ void WFP::mqttAddHassEntities(HassDevice &hassDevice)
     json[F("expire_after")] = _ha.uploadPeriod * 3 + 10;
     getTemperatureTopic(topic, romCode);
     json[F("state_topic")] = topic;
+    // always sent: Home Assistant keeps using the previous template when it is no longer sent (MQTT type changed)
+    json[F("value_template")] = F("{{ value }}");
     if (_ha.mqtt.type == HaMqttType::GenericJson)
       json[F("value_template")] = String(F("{{ value_json['")) + romCode + F("'] | default('None') }}"); // failed reading: unknown
     hassDevice.addEntity(json, F("sensor"), FPSTR(romCode));
