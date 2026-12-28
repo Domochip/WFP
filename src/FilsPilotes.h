@@ -37,7 +37,7 @@ public:
 
   void run(); // Confort-1/-2 signals, retries a failed MCP23017 write
   // a Confort-1/-2 signal is in progress: the loop must not be blocked (its length is the order)
-  bool isConfortSignalActive() const { return _confortSignalActive; }
+  bool isConfortSignalActive() const;
 
 private:
   enum class Mode : uint8_t
@@ -50,21 +50,31 @@ private:
     Confort
   };
 
+  // what an output is sending
+  enum class Step : uint8_t
+  {
+    Steady,     // the order (all except Confort-1/-2)
+    Transition, // Arrêt, before the order
+    Signal,     // Confort-1/-2: full signal
+    Pause       // Confort-1/-2: no signal until the next one
+  };
+
   bool _wfp1 = false;
   uint8_t _count = 0;
   uint8_t _orders[MAX_COUNT];
   uint16_t _signals = 0; // half-waves sent: bit fp*2 is the positive one, bit fp*2+1 the negative one
   bool _writeFailed = false;
   unsigned long _writeFailedMillis = 0;
-  unsigned long _periodMillis[MAX_COUNT]; // Confort-1/-2: start of the current 5 minutes period
-  uint8_t _confortSignalActive = 0;       // Confort-1/-2: signal in progress (one bit per Fil Pilote)
+  Step _steps[MAX_COUNT] = {};
+  unsigned long _stepMillis[MAX_COUNT]; // start of the step
 
   static Mode getMode(uint8_t order);
+  static bool isCyclic(Mode mode) { return mode == Mode::Confort1 || mode == Mode::Confort2; }
   static bool detectWFP8();
   static bool writeMCP23017(uint8_t reg, uint16_t value);
 
-  void applyOrder(uint8_t fp);
-  void runSignals();
+  void setStep(uint8_t fp, Step step);
+  void runSteps();
   void setSignals(uint8_t fp, bool positive, bool negative);
   void writeOutputs(bool init = false);
 };

@@ -14,9 +14,11 @@ static constexpr uint8_t MCP23017_ADDRESS = 0x20;
 static constexpr uint8_t MCP23017_IODIRA = 0x00;
 static constexpr uint8_t MCP23017_OLATA = 0x14;
 
+// timings of the professional recommendation for "fil pilote" systems (LCIE 103-16, annex 4)
 static constexpr uint32_t CONFORT_PERIOD_MS = 300000;
 static constexpr uint32_t CONFORT1_SIGNAL_MS = 3000;
 static constexpr uint32_t CONFORT2_SIGNAL_MS = 7000;
+static constexpr uint32_t TRANSITION_MS = 1000; // more than 0.5s
 
 FilsPilotes::Mode FilsPilotes::getMode(uint8_t order)
 {
@@ -69,7 +71,7 @@ void FilsPilotes::begin(const uint8_t *orders, uint8_t count)
 
   // values are set before the pins become outputs: no wrong signal at startup
   for (uint8_t i = 0; i < _count; i++)
-    applyOrder(i);
+    setStep(i, isCyclic(getMode(_orders[i])) ? Step::Transition : Step::Steady);
   writeOutputs(true);
 }
 
@@ -82,10 +84,10 @@ void FilsPilotes::setCount(uint8_t count)
   uint8_t oldCount = _count;
   _count = count;
   for (uint8_t i = oldCount; i < _count; i++)
-    applyOrder(i);
+    setStep(i, isCyclic(getMode(_orders[i])) ? Step::Transition : Step::Steady);
   for (uint8_t i = _count; i < oldCount; i++)
   {
-    bitClear(_confortSignalActive, i);
+    _steps[i] = Step::Steady;
     setSignals(i, false, false);
   }
   writeOutputs();
@@ -97,57 +99,73 @@ bool FilsPilotes::setOrder(uint8_t fp, uint8_t order)
   if (fp >= _count || order > MAX_ORDER || order == _orders[fp])
     return false;
 
-  bool sameMode = getMode(order) == getMode(_orders[fp]);
+  Mode mode = getMode(order);
+  Mode oldMode = getMode(_orders[fp]);
   _orders[fp] = order;
 
   // a new order of the same mode doesn't restart the Confort-1/-2 period
-  if (!sameMode)
+  if (mode != oldMode)
   {
-    applyOrder(fp);
+    // without Arrêt from and to Confort-1/-2, a radiator needs up to 5 minutes more to recognize the new order
+    // (Eco is a full signal too, and the absence of signal is a part of Confort-1/-2)
+    setStep(fp, isCyclic(mode) || isCyclic(oldMode) ? Step::Transition : Step::Steady);
     writeOutputs();
   }
   return true;
 }
 
 //------------------------------------------
-// Prepares the signal of the current order (writeOutputs to be called next)
-void FilsPilotes::applyOrder(uint8_t fp)
+// Starts a step (writeOutputs to be called next)
+void FilsPilotes::setStep(uint8_t fp, Step step)
 {
+  _steps[fp] = step;
+  _stepMillis[fp] = millis();
+
   Mode mode = getMode(_orders[fp]);
+  if (step == Step::Transition)
+    mode = Mode::Arret;
+  else if (step == Step::Signal)
+    mode = Mode::Eco; // full signal
+
   // Arrêt: positive only, Hors Gel: negative only, Eco: both, others: none
   setSignals(fp, mode == Mode::Arret || mode == Mode::Eco, mode == Mode::HorsGel || mode == Mode::Eco);
-
-  // Confort-1/-2: first signal in 5 minutes
-  _periodMillis[fp] = millis();
-  bitClear(_confortSignalActive, fp);
 }
 
 //------------------------------------------
-// Confort-1/-2: full signal during 3s/7s every 5 minutes
-void FilsPilotes::runSignals()
+// Starts the next step of each output when the current one is over
+void FilsPilotes::runSteps()
 {
   bool changed = false;
   for (uint8_t i = 0; i < _count; i++)
   {
+    Step step = _steps[i];
+    if (step == Step::Steady)
+      continue;
+
     Mode mode = getMode(_orders[i]);
-    if (mode != Mode::Confort1 && mode != Mode::Confort2)
+    uint32_t signalMs = mode == Mode::Confort1 ? CONFORT1_SIGNAL_MS : CONFORT2_SIGNAL_MS;
+    uint32_t stepMs = step == Step::Transition ? TRANSITION_MS : (step == Step::Signal ? signalMs : CONFORT_PERIOD_MS - signalMs);
+    if (millis() - _stepMillis[i] < stepMs)
       continue;
 
-    bool active = bitRead(_confortSignalActive, i);
-    uint32_t duration = !active ? CONFORT_PERIOD_MS : (mode == Mode::Confort1 ? CONFORT1_SIGNAL_MS : CONFORT2_SIGNAL_MS);
-    if (millis() - _periodMillis[i] < duration)
-      continue;
-
-    active = !active;
-    if (active)
-      _periodMillis[i] = millis();
-    bitWrite(_confortSignalActive, i, active);
-    setSignals(i, active, active);
+    if (!isCyclic(mode))
+      setStep(i, Step::Steady);
+    else
+      setStep(i, step == Step::Signal ? Step::Pause : Step::Signal);
     changed = true;
   }
 
   if (changed)
     writeOutputs();
+}
+
+//------------------------------------------
+bool FilsPilotes::isConfortSignalActive() const
+{
+  for (uint8_t i = 0; i < _count; i++)
+    if (_steps[i] == Step::Signal)
+      return true;
+  return false;
 }
 
 //------------------------------------------
@@ -191,7 +209,7 @@ void FilsPilotes::writeOutputs(bool init /* = false */)
 //------------------------------------------
 void FilsPilotes::run()
 {
-  runSignals();
+  runSteps();
 
   if (_writeFailed && millis() - _writeFailedMillis >= 1000)
     writeOutputs(true);
