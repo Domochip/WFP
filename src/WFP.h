@@ -51,6 +51,8 @@ private:
   // -------------------- Run variables --------------------
 
   FilsPilotes _filsPilotes;
+  bool _ordersChanged = false; // orders to be saved
+  unsigned long _ordersChangedMillis = 0; // first change not saved yet
   bool _writeFailedSent = false; // last state sent to the web pages and MQTT
 
   // WFP1 only
@@ -77,6 +79,7 @@ private:
 
   void loadOrders(uint8_t (&orders)[FilsPilotes::MAX_COUNT]);
   void saveOrders();
+  void runSaveOrders();
   void setOrder(uint8_t fp, uint8_t order);
 
   void startConvert();

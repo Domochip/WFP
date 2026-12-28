@@ -7,6 +7,7 @@ static constexpr uint8_t LED_GREEN_PIN = 12;
 
 static constexpr uint16_t DEFAULT_CONVERT_PERIOD = 30; // seconds, without MQTT
 
+static constexpr uint32_t SAVE_ORDERS_DELAY_MS = 2000;
 static const char ORDERS_FILE[] = "/FPState.bin";
 
 //------------------------------------------
@@ -32,6 +33,16 @@ void WFP::saveOrders()
   file.close();
 }
 
+// Changes made within 2s are saved together: less flash wear
+void WFP::runSaveOrders()
+{
+  if (!_ordersChanged || millis() - _ordersChangedMillis < SAVE_ORDERS_DELAY_MS)
+    return;
+
+  _ordersChanged = false;
+  saveOrders();
+}
+
 //------------------------------------------
 // fp is zero based
 void WFP::setOrder(uint8_t fp, uint8_t order)
@@ -39,8 +50,13 @@ void WFP::setOrder(uint8_t fp, uint8_t order)
   if (!_filsPilotes.setOrder(fp, order))
     return;
 
+  if (!_ordersChanged)
+  {
+    _ordersChanged = true;
+    _ordersChangedMillis = millis();
+  }
+
   publishOrder(fp);
-  saveOrders();
   broadcastStatus();
 }
 
@@ -653,6 +669,8 @@ void WFP::appRun()
 
   if (_filsPilotes.isWFP1())
     runTemperatures();
+
+  runSaveOrders();
 
   runStatusLed();
 
